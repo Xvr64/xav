@@ -136,7 +136,8 @@ export function trackWake(
   water: number,
   dt: number,
   viewport: number,
-  out: { bodies: WakeBody[]; count: number } = oceanWake
+  out: { bodies: WakeBody[]; count: number } = oceanWake,
+  depthScale?: readonly number[]
 ): void {
   let count = 0;
   const passed = Number.isFinite(tracker.water) ? water - tracker.water : 0;
@@ -145,6 +146,7 @@ export function trackWake(
   tracker.water = water;
   for (let whale = 0; whale < spines.length && whale * WAKE.nodes.length < WAKE_BODIES; whale++) {
     const spine = spines[whale];
+    const scaleW = Math.max(0.25, Math.min(1, depthScale?.[whale] ?? 1));
     // The whale's length as it is drawn now, along its spine
     let length = 0;
     for (let n = 4; n < 48; n += 4) length += Math.hypot(spine[n * 2] - spine[n * 2 - 8], spine[n * 2 + 1] - spine[n * 2 - 7]);
@@ -167,7 +169,7 @@ export function trackWake(
       if (!valid || jumped || !Number.isFinite(px) || !(dt > 0) || !(presence > 0.05)) continue;
       if (Math.hypot(x - px, y - py) > viewport * WAKE.jump) continue;
       const travelled = Math.hypot(x - px, y - py);
-      const strength = (1 - Math.exp(-travelled / dt / (WAKE.speed * length))) * Math.min(1, presence);
+      const strength = (1 - Math.exp(-travelled / dt / (WAKE.speed * length))) * Math.min(1, presence) * scaleW;
       if (strength < 0.02) continue;
       const body = out.bodies[count++];
       body.x = x;

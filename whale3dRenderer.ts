@@ -684,6 +684,7 @@ export class WhaleAsciiRenderer {
   private cssH = 1;
   private dpr = 1;
   private gscale: number;
+  private depthBaseline: [number, number] | null = null;
   private readonly occluder = { center: new THREE.Vector3(), radius: 0, amount: 0 };
   /** The reading veil (whaleVeil.ts): the copy's line boxes, rasterised on the glyph grid. */
   private veilRects: readonly VeilRect[] | null = null;
@@ -905,6 +906,15 @@ export class WhaleAsciiRenderer {
     this.occluder.amount = amount;
   }
 
+  /** Fix a minimum camera-distance depth floor/ceiling so a solo distant whale genuinely recedes into inkFar. */
+  setDepthBaseline(nearFloor: number, farCeil: number) {
+    this.depthBaseline = [nearFloor, farCeil];
+  }
+
+  clearDepthBaseline() {
+    this.depthBaseline = null;
+  }
+
   /**
    * Where the page's copy sits (viewport CSS px line boxes), so the engraving thins behind it;
    * null or amount 0 draws the whales at full strength everywhere. Pass the same array while
@@ -997,6 +1007,10 @@ export class WhaleAsciiRenderer {
       const d = -this.tmp.set(...w.state.position).applyMatrix4(view).z;
       near = Math.min(near, d - w.state.scale * 0.7);
       far = Math.max(far, d + w.state.scale * 0.7);
+    }
+    if (this.depthBaseline && Number.isFinite(near) && Number.isFinite(far)) {
+      near = Math.min(near, this.depthBaseline[0]);
+      far = Math.max(far, this.depthBaseline[1]);
     }
     // Engraver's light: always from the upper left of the picture, so the tone stays balanced
     // from every angle while the form itself (normals, contours) changes with the view

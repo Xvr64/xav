@@ -145,6 +145,7 @@ export interface CipherFrameState {
 export interface AbyssalCipher {
   begin(opts: CipherBeginOptions): number;
   render(frame: CipherFrameState): void;
+  clearOverlay(): void;
   end(): void;
   destroy(): void;
   readonly fragmentCount: number;
@@ -1844,6 +1845,13 @@ export function createAbyssalCipher(): AbyssalCipher {
       }
 
       ctx.globalAlpha = 1;
+    },
+
+    clearOverlay() {
+      if (!active || !ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, width, height);
     },
 
     end() {

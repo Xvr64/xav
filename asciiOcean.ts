@@ -13,7 +13,7 @@ import {
   waterAt,
   type OceanGeometry
 } from './oceanWorld';
-import { ambientWhalesLive } from './oceanDirection';
+import { ambientWhalesLive, onWhalePassageRefresh, whalePassage } from './oceanDirection';
 import { oceanEffects, type OceanEffects } from './oceanExperiments';
 import { newWaterInertia, resetWaterInertia, stepWaterInertia, waterSettling } from './waterInertia';
 import { SEA_MAX_EDGES, SEA_MAX_STATES, layoutSea, packSea, type SeaSection } from './seaState';
@@ -88,6 +88,7 @@ uniform float uViewH;
 uniform float uUnit;
 uniform float uTime;
 uniform float uCount;
+uniform float uStillness;
 uniform vec4 uGlyph[${SAMPLES}];
 out vec4 outCell;
 ${COMMON}
@@ -111,12 +112,13 @@ void main() {
   float swell = noise(q + vec2(t * 0.085, -t * 0.018));
   float ripple = noise(q * 2.3 + vec2(-t * 0.14, t * 0.045));
   float field = clamp(swell * 0.68 + ripple * 0.32, 0.0, 1.0);
+  field = mix(field, 0.5 + (field - 0.5) * 0.45, clamp(uStillness, 0.0, 1.0));
 
   float v = smoothstep(0.38, 0.72, field);
   float pick = hash12(cell + 0.37);
   float level = hash12(cell * 1.73 + 4.1);
   // Each cell retunes its glyph slowly, at its own moment: a shimmer, never a flicker
-  float tick = floor(t * 1.6 + level * 7.0);
+  float tick = floor(t * 1.6 * (1.0 - 0.72 * clamp(uStillness, 0.0, 1.0)) + level * 7.0);
   float wobble = (hash12(cell * 2.31 + tick * 17.7) - 0.5) * 0.16;
   float tone = clamp(v + wobble, 0.0, 1.0);
   float index = clamp(floor(tone * (uCount - 1.0) + 0.5), 1.0, uCount - 1.0);
@@ -201,6 +203,7 @@ uniform float uViewH;
 uniform float uUnit;
 uniform float uTime;
 uniform float uCount;
+uniform float uStillness;
 uniform vec4 uGlyph[${SAMPLES}];
 // How far the water is from the page (device px, waterInertia.ts): its layers do not all run as far
 uniform float uLead;
@@ -373,14 +376,16 @@ void main() {
   float fieldBelow = currents(at, g.z, t, seaA1, seaB1);
   field = meet(fieldAbove, fieldBelow);
 #endif
+  float stillness = clamp(uStillness, 0.0, 1.0);
+  field = mix(field, 0.5 + (field - 0.5) * 0.45, stillness);
   float v = smoothstep(0.38, 0.72, field);
   float pick = hash12(cell + 0.37);
   float level = hash12(cell * 1.73 + 4.1);
   // Each cell retunes its glyph slowly, at its own moment: a shimmer, never a flicker
 #ifdef SEA
-  float tick = floor(t * 1.6 * shimmer + level * 7.0);
+  float tick = floor(t * 1.6 * shimmer * (1.0 - 0.72 * stillness) + level * 7.0);
 #else
-  float tick = floor(t * 1.6 + level * 7.0);
+  float tick = floor(t * 1.6 * (1.0 - 0.72 * stillness) + level * 7.0);
 #endif
   float wobble = (hash12(cell * 2.31 + tick * 17.7) - 0.5) * 0.16;
   float tone = clamp(v + wobble, 0.0, 1.0);
@@ -422,14 +427,16 @@ void main() {
 #endif
 
 #ifdef WAKE
-  // Emit only inside the whale's fading, directional memory.
-  float trail = stirred;
+  // Emit only inside the whale's fading, directional memory, propagating subtly off bow/flanks/flukes
+  // when uWakeGain.y > 0 during The Whale Passage.
+  float bowDrift = smoothstep(0.05, 0.44, moved) * 0.62 * step(0.001, uWakeGain.y);
+  float trail = max(stirred, bowDrift);
   vec2 trailLine = moved > 0.02 ? vec2(wake.x * wake.x - wake.y * wake.y, 2.0 * wake.x * wake.y) / (moved * moved) : vec2(1.0, 0.0);
-  line = line * stroke * (1.0 - stirred) + trailLine * trail;
-  filled = mix(filled, uWakeGain.y, stirred);
-  inked = mix(inked, uWakeGain.z, stirred);
-  lift = max(lift * (1.0 - stirred), stirred * uWakeGain.w);
-  stroke = max(stroke * (1.0 - 0.7 * stirred), trail);
+  line = line * stroke * (1.0 - trail) + trailLine * trail;
+  filled = mix(filled, uWakeGain.y, trail);
+  inked = mix(inked, uWakeGain.z, trail);
+  lift = max(lift * (1.0 - trail), trail * uWakeGain.w);
+  stroke = max(stroke * (1.0 - 0.7 * trail), trail);
 #endif
 
 #if defined(FLOW) || defined(WAKE)
@@ -826,25 +833,83 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     }
   };
 
+  const passageBlendNow = () => (whalePassage?.active ? Math.max(0, Math.min(1, whalePassage.blend)) : 0);
+  const passageDepthScale = () => {
+    const depths = (ambientWhalesLive as { depths?: readonly number[] }).depths;
+    if (!depths) return undefined;
+    return [0, 1].map((i) => Math.max(0.42, Math.min(1, 0.45 + 0.55 * ((depths[i] + 2.8) / 3.2))));
+  };
+
   /**
    * One step of the water's memory of the whales: where they are now and how they move through
    * the water (`water`: the lattice's scroll, CSS px), relaxed into the wake's texture.
    */
-  const stepWake = (elapsed: number, water: number, firstRow: number, cellW: number, cellH: number, offsetX: number) => {
+  const stepWake = (elapsed: number, water: number, firstRow: number, cellW: number, cellH: number, offsetX: number, staticSeed = false) => {
     if (!gl || !wakeStep || !wakeTextures[0]) return;
-    const swimming = !reduce && !creation.active;
-    trackWake(wakeTracker, ambientWhalesLive.spines, swimming ? ambientWhalesLive.presence : 0, water, elapsed, view.height);
-    if (oceanWake.count) wakeLive = WAKE_LINGER;
-    else if (wakeLive > 0) {
-      wakeLive = Math.max(0, wakeLive - elapsed);
-      if (wakeLive === 0) {
-        // Clear before suspending the pass, so no stale memory survives at rest.
-        for (const framebuffer of wakeFramebuffers) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-          gl.clearColor(128 / 255, 128 / 255, 0, 1);
-          gl.clear(gl.COLOR_BUFFER_BIT);
+    const pb = passageBlendNow();
+    if (staticSeed) {
+      // Reduced-motion composed tableau: seed deterministic tangent wake without an active rAF loop.
+      for (const framebuffer of wakeFramebuffers) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.clearColor(128 / 255, 128 / 255, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const scaleArr = passageDepthScale() ?? [1, 0.48];
+      let count = 0;
+      for (let whale = 0; whale < ambientWhalesLive.spines.length; whale++) {
+        const spine = ambientWhalesLive.spines[whale];
+        let length = 0;
+        for (let n = 4; n < 48; n += 4) length += Math.hypot(spine[n * 2] - spine[n * 2 - 8], spine[n * 2 + 1] - spine[n * 2 - 7]);
+        const girth = Number.isFinite(length) ? length * WAKE.girthOfLength : 0;
+        if (!(girth > 1)) continue;
+        const scaleW = scaleArr[whale] ?? 1;
+        for (let k = 0; k < WAKE.nodes.length && count < WAKE_BODIES; k++) {
+          const n = WAKE.nodes[k];
+          const x = spine[n * 2];
+          const y = spine[n * 2 + 1];
+          const ax = spine[(n - 3) * 2] - spine[(n + 3) * 2];
+          const ay = spine[(n - 3) * 2 + 1] - spine[(n + 3) * 2 + 1];
+          const axis = Math.hypot(ax, ay);
+          const r = girth * WAKE.girth[k];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || axis <= 1e-3 || r <= 1) continue;
+          const body = oceanWake.bodies[count++];
+          body.x = x; body.y = y; body.r = r;
+          body.ux = ax / axis; body.uy = ay / axis;
+          body.strength = 0.72 * scaleW;
+          body.churn = WAKE.churn[k] * body.strength;
+          body.spread = WAKE.stirReach[k];
+          body.wash = WAKE.wash[k];
+          body.bow = WAKE.bow[k] * body.strength;
+          body.flank = WAKE.flank[k] * body.strength;
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      oceanWake.count = count;
+      wakeLive = count ? WAKE_LINGER : 0;
+    } else {
+      const swimming = !reduce && !creation.active;
+      trackWake(
+        wakeTracker,
+        ambientWhalesLive.spines,
+        swimming ? ambientWhalesLive.presence : 0,
+        water,
+        elapsed,
+        view.height,
+        oceanWake,
+        pb > 0 ? passageDepthScale() : undefined
+      );
+      if (oceanWake.count) wakeLive = WAKE_LINGER;
+      else if (wakeLive > 0) {
+        wakeLive = Math.max(0, wakeLive - elapsed);
+        if (wakeLive === 0) {
+          // Clear before suspending the pass, so no stale memory survives at rest.
+          for (const framebuffer of wakeFramebuffers) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            gl.clearColor(128 / 255, 128 / 255, 0, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+          }
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
       }
     }
     if (wakeLive <= 0) {
@@ -852,6 +917,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       wakeRow = firstRow;
       return;
     }
+    const passes = staticSeed ? 3 : 1;
+    const stepElapsed = staticSeed ? 0.12 : elapsed;
     wakeBodies.fill(0);
     wakeMoves.fill(0);
     wakeSheds.fill(0);
@@ -866,26 +933,30 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       wakeMoves.set([body.ux * way, body.uy * way, body.churn, body.spread], i * 4);
       wakeSheds.set([body.bow, body.flank, 0, 0], i * 4);
     }
-    const back = 1 - wakeFront;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, wakeFramebuffers[back]);
-    gl.viewport(0, 0, cellGrid.cols, cellGrid.rows);
-    gl.useProgram(wakeStep.program);
-    const wu = wakeStep.uniforms;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, wakeTextures[wakeFront]);
-    gl.uniform1i(wu.uPrev, 0);
-    gl.uniform2f(wu.uCellPx, cellW, cellH);
-    gl.uniform1f(wu.uRowShift, firstRow - wakeRow);
-    // Decay and transport follow elapsed seconds, including slower mobile frames.
-    const steps = elapsed * WAKE_HZ;
-    gl.uniform4f(wu.uKeep, WAKE_KEEP.flow ** steps, WAKE_KEEP.churn ** steps, WAKE_KEEP.drift * view.ratio * steps, 1 - (1 - WAKE_KEEP.spread) ** steps);
-    gl.uniform2f(wu.uTake, 1 - (1 - WAKE_KEEP.take) ** steps, wakeSteps++ % 2);
-    gl.uniform4fv(wu.uBody, wakeBodies);
-    gl.uniform4fv(wu.uMove, wakeMoves);
-    gl.uniform4fv(wu.uShed, wakeSheds);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    wakeFront = back;
-    wakeRow = firstRow;
+    for (let p = 0; p < passes; p++) {
+      const back = 1 - wakeFront;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, wakeFramebuffers[back]);
+      gl.viewport(0, 0, cellGrid.cols, cellGrid.rows);
+      gl.useProgram(wakeStep.program);
+      const wu = wakeStep.uniforms;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, wakeTextures[wakeFront]);
+      gl.uniform1i(wu.uPrev, 0);
+      gl.uniform2f(wu.uCellPx, cellW, cellH);
+      gl.uniform1f(wu.uRowShift, p === 0 ? firstRow - wakeRow : 0);
+      // Decay and transport follow elapsed seconds, including slower mobile frames.
+      const steps = stepElapsed * WAKE_HZ;
+      const driftPx = WAKE_KEEP.drift * (1 + 0.45 * pb) * view.ratio * steps;
+      const spreadFrac = 1 - (1 - Math.min(0.24, WAKE_KEEP.spread * (1 + 0.35 * pb))) ** steps;
+      gl.uniform4f(wu.uKeep, WAKE_KEEP.flow ** steps, WAKE_KEEP.churn ** steps, driftPx, spreadFrac);
+      gl.uniform2f(wu.uTake, 1 - (1 - WAKE_KEEP.take) ** steps, wakeSteps++ % 2);
+      gl.uniform4fv(wu.uBody, wakeBodies);
+      gl.uniform4fv(wu.uMove, wakeMoves);
+      gl.uniform4fv(wu.uShed, wakeSheds);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      wakeFront = back;
+      wakeRow = firstRow;
+    }
   };
 
   /** `scroll` is the page; `lattice` is where the ocean's glyph lattice is (the page, plus the water's own momentum). */
@@ -901,7 +972,9 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     gl.bindVertexArray(vao);
     gl.disable(gl.BLEND);
 
-    if (fx.wake && wakeClock >= 1 / WAKE_HZ - 0.003) {
+    if (fx.wake && reduce && whalePassage?.active && ambientWhalesLive.presence > 0.05) {
+      stepWake(0, lattice, firstRow, cellW, cellH, offsetX, true);
+    } else if (fx.wake && wakeClock >= 1 / WAKE_HZ - 0.003) {
       stepWake(wakeClock, lattice, firstRow, cellW, cellH, offsetX);
       wakeClock = 0;
     }
@@ -917,6 +990,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     gl.uniform1f(cu.uViewH, canvas.height);
     gl.uniform1f(cu.uUnit, WORLD_UNIT * view.ratio);
     gl.uniform1f(cu.uTime, time);
+    gl.uniform1f(cu.uStillness, !reduce && !creation.active ? (whalePassage?.stillness ?? 0) : 0);
     // The ramp's own length: the living ocean's atlas also holds the strokes
     gl.uniform1f(cu.uCount, [...CHARACTERS].length);
     if (living()) gl.uniform1f(cu.uLead, (lattice - scroll) * view.ratio);
@@ -933,11 +1007,16 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       gl.uniform2fv(cu.uSeaEdge, sea.edges);
     }
     if (fx.wake) {
+      const pb = passageBlendNow();
+      const wakeCarry = WAKE_SHOW.carry + 0.9 * pb;
+      const wakeDensity = WAKE_SHOW.density + 0.44 * pb;
+      const wakeInk = WAKE_SHOW.ink + 0.48 * pb;
+      const wakeLift = WAKE_SHOW.lift + 0.16 * pb;
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, wakeTextures[wakeFront]);
       gl.uniform1i(cu.uWake, 2);
       gl.uniform1f(cu.uWakeRow, firstRow - wakeRow);
-      gl.uniform4f(cu.uWakeGain, WAKE_SHOW.carry * cellH, WAKE_SHOW.density, WAKE_SHOW.ink, WAKE_SHOW.lift);
+      gl.uniform4f(cu.uWakeGain, wakeCarry * cellH, wakeDensity, wakeInk, wakeLift);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -987,8 +1066,9 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     if (resizePending && !qaPaused) applyResize();
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
+    const stillness = !reduce && !creation.active ? (whalePassage?.stillness ?? 0) : 0;
     const depthSurge = !reduce && !creation.active ? ((window as { __magneticDepthSurge?: number }).__magneticDepthSurge ?? 0) : 0;
-    if (!reduce) time += dt * (1 + Math.abs(depthSurge) * 2.2);
+    if (!reduce) time += dt * (1 - 0.82 * stillness) * (1 + Math.abs(depthSurge) * 2.2);
     wakeClock = Math.min(0.25, wakeClock + dt);
     if (creation.active && !creation.ready) {
       openingWait += dt;
@@ -1010,7 +1090,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     const scroll = window.scrollY;
     // The water's own momentum: only the lattice the ocean draws on, never the page
     const lastLead = lead;
-    if (fx.inertia && !reduce && !creation.active) lead = stepWaterInertia(inertia, scroll, dt, geometry.viewHeight);
+    if (fx.inertia && !reduce && !creation.active) lead = stepWaterInertia(inertia, scroll, dt, geometry.viewHeight) * (1 - 0.88 * stillness);
     else {
       if (waterSettling(inertia) || inertia.scroll !== null) resetWaterInertia(inertia);
       lead = 0;
@@ -1131,12 +1211,14 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   }
   document.addEventListener('visibilitychange', onVisibility);
   motionQuery.addEventListener('change', onMotion);
+  const unsubPassage = onWhalePassageRefresh?.(schedule);
   resize();
 
   return {
     destroy: () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      unsubPassage?.();
       resizeObserver.disconnect();
       pageObserver.disconnect();
       window.removeEventListener('scroll', schedule);

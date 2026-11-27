@@ -26,6 +26,7 @@ import {
   LANES_INTRO_NARROW,
   OceanIntroduction,
   ProgressiveOceanEntry,
+  WhalePassageRunway,
   WhaleStretch,
   toTitleCase
 } from './OceanEntry';
@@ -292,6 +293,8 @@ export default function App() {
 
         {/* SECTION 02: INTRODUCTION — in the deep water, once the journey has ended */}
         <OceanIntroduction />
+
+        {!magneticCV && <WhalePassageRunway />}
 
         <div className="cv-arch">
           {/* SECTION 03: EXPERIENCE (De-boxed, Floating Editorial Timeline) */}

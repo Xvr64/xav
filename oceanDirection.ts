@@ -129,7 +129,31 @@ export function publishFixedCopy(id: string, rects: readonly HeroRect[]): void {
 export const ambientWhalesLive = {
   active: true,
   presence: 0,
+  depths: [0, 0] as [number, number],
   spines: [new Float32Array(96), new Float32Array(96)]
 };
+
+/**
+ * Shared state for The Whale Passage (#introduction -> #experience open-water encounter).
+ * Read directly by ambientWhaleRuntime, asciiOcean, and AsciiWhaleBackground without React re-renders.
+ */
+export const whalePassage = {
+  active: false,
+  progress: 0,
+  blend: 0,
+  stillness: 0,
+  mode: 'magnetic' as 'magnetic' | 'scroll',
+  reduced: false
+};
+
+const passageListeners = new Set<() => void>();
+export function onWhalePassageRefresh(listener: () => void): () => void {
+  passageListeners.add(listener);
+  return () => { passageListeners.delete(listener); };
+}
+export function notifyWhalePassage(): void {
+  passageListeners.forEach((fn) => fn());
+}
+
 export type Lane = { x: number; y: number };
 export const mixLane = (a: Lane, b: Lane, t: number): Lane => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });

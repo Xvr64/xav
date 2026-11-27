@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { memoryWater } from './profileMemoryTimeline';
 import { WHALE_LOOK, WhaleAsciiRenderer, type WhaleState } from './whale3dRenderer';
-import { ambientWhalesLive, globeZone, readingZones, whaleDirection, whaleStage, whaleStrength } from './oceanDirection';
+import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleStage, whaleStrength } from './oceanDirection';
 import { LANE_PROBES, LANE_SHIFT_MAX, ambientCamera, laneShiftRate, newTravel, noteScrollIntent, projectedBounds, sampleAmbientWhale, sideLanesFit, stepTravel, type AmbientComposition } from './ambientWhaleScene';
+import { samplePassageWhales } from './whalePassageScene';
 import { qRotate, skinFrames, type Quat } from './whale3dPose';
 import type { V3 } from './whale3dAnatomy';
 import { globeScrollGeometry, inkMixFromAbyss } from './abyssPalette';
@@ -141,6 +142,11 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     ascii.camera.updateMatrixWorld();
     const p = new THREE.Vector3();
     current.forEach((w, i) => {
+      ambientWhalesLive.depths[i] = w.visible && Number.isFinite(w.position[2]) ? w.position[2] : 0;
+      if (!w.visible) {
+        ambientWhalesLive.spines[i].fill(NaN);
+        return;
+      }
       const frames = skinFrames(w.articulation);
       for (let n = 0; n < 48; n++) {
         const local = qRotate(w.quaternion, [frames.p[n * 4] * w.scale, frames.p[n * 4 + 1] * w.scale, frames.p[n * 4 + 2] * w.scale]);
@@ -153,6 +159,11 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   /** Advance the scroll signal and the whales' travel by one running frame. */
   const advanceTravel = (dt: number) => {
     const y = scrollY;
+    if (whalePassage.active && whalePassage.blend >= 0.99) {
+      lastScroll = y;
+      scrollVel = 0;
+      return;
+    }
     // A jump (anchor link, restore) is not a swim: cap what one frame can contribute
     const dy = Math.max(-vh() * 0.25, Math.min(vh() * 0.25, finite(y - lastScroll, 0)));
     // Observe direction before velocity smoothing can conceal a reversal. Anchor jumps do not
@@ -215,6 +226,55 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
       broadside.set(0.10 * Math.sin(t), (i ? 1.25 : -1.22) + 0.12 * Math.cos(t), (i ? -0.21 : 0.13) + 0.05 * Math.sin(t));
       w.quaternion = swimRotation.fromArray(w.quaternion).slerp(profileRotation.setFromEuler(broadside), profileBlend).toArray() as Quat;
     });
+    const passageActive = whalePassage.active && whalePassage.blend > 0.002;
+    const passageSample = passageActive
+      ? samplePassageWhales(whalePassage.progress, seconds, vw(), vh(), { mode: whalePassage.mode, reduced: reduced() })
+      : null;
+    if (passageSample) {
+      const pb = reduced() ? 1 : whalePassage.blend;
+      current.forEach((w, i) => {
+        const pw = passageSample.whales[i];
+        if (pb >= 0.99) {
+          w.position = [...pw.position];
+          w.quaternion = [...pw.quaternion];
+          w.scale = pw.scale;
+          w.articulation = pw.articulation;
+          w.visible = pw.visible;
+        } else {
+          w.position = [
+            mix(w.position[0], pw.position[0], pb),
+            mix(w.position[1], pw.position[1], pb),
+            mix(w.position[2], pw.position[2], pb)
+          ];
+          w.scale = mix(w.scale, pw.scale, pb);
+          w.quaternion = swimRotation.fromArray(w.quaternion).slerp(profileRotation.fromArray(pw.quaternion), pb).toArray() as Quat;
+          if (pb > 0.5) w.articulation = pw.articulation;
+          w.visible = pw.visible;
+        }
+        if (!reduced() && pb >= 0.78) {
+          travel.position[i] = [...pw.position];
+          travel.fwd[i] = [...pw.fwd];
+          travel.up[i] = [...pw.up];
+          travel.bank[i] = [pw.bank, 0];
+          travel.swim[i] = pw.swim;
+          travel.speed[i] = pw.speed;
+          travel.bend[i] = [...pw.bend];
+          travel.tailBend[i] = [...pw.bend];
+          travel.drift[i] = 0;
+          travel.side[i] = 0;
+          travel.deep[i] = 0;
+          travel.di[i] = 0;
+          travel.dv[i] = 0;
+          travel.da[i] = 0;
+          travel.s = 0;
+          travel.sv = 0;
+          travel.att[i] = [Math.atan2(pw.fwd[0], -pw.fwd[2]), Math.asin(Math.max(-1, Math.min(1, pw.fwd[1]))), 0, 0];
+        }
+      });
+      ascii.setDepthBaseline(frame.z - 0.55, frame.z + 2.75);
+    } else {
+      ascii.clearDepthBaseline();
+    }
     const cam = ascii.camera;
     // Slow lateral tracking and a breath of elevation
     const sway = reduced() ? 0 : 1;
@@ -229,9 +289,12 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     const abyss = 1 - waterShade(scrollY, globeScrollGeometry.start, globeScrollGeometry.travel, innerHeight) / 255;
     const ink = inkMixFromAbyss(abyss);
     const presence = reduced() ? (globeZone.rects.length ? 0.5 : 1) : whaleDirection.presence;
+    const readingStrength = passageSample ? mix(whaleStrength(composition.weight, ink), 1, whalePassage.blend) : whaleStrength(composition.weight, ink);
+    const passageOpacity = passageSample ? passageSample.globalOpacity : 1;
+    const farFade = passageSample ? mix(WHALE_LOOK.farFade, 0.54, whalePassage.blend) : WHALE_LOOK.farFade;
     // Deep ocean blue on light water, a pale sea-glass on the abyss. Nothing masks or fills behind them: the glyphs are the whale.
     const near = WHALE_LOOK.ink, far = WHALE_LOOK.inkFar;
-    ascii.setStyle({ opacity: presence * whaleStrength(composition.weight, ink) * (creation.active ? easeRange(creation.time, WHALES_ARRIVE_AT, WHALES_ARRIVE_AT + WHALE_FADE_SPAN) : 1), gamma: WHALE_LOOK.gamma, tone: WHALE_LOOK.tone, contrast: WHALE_LOOK.contrast, farFade: WHALE_LOOK.farFade, invert: ink > 0.5,
+    ascii.setStyle({ opacity: presence * readingStrength * passageOpacity * (creation.active ? easeRange(creation.time, WHALES_ARRIVE_AT, WHALES_ARRIVE_AT + WHALE_FADE_SPAN) : 1), gamma: WHALE_LOOK.gamma, tone: WHALE_LOOK.tone, contrast: WHALE_LOOK.contrast, farFade, invert: ink > 0.5,
       ink: [mix(near[0], 154, ink), mix(near[1], 188, ink), mix(near[2], 212, ink)], inkFar: [mix(far[0], 96, ink), mix(far[1], 134, ink), mix(far[2], 166, ink)] });
     if (debugAngles) {
       const d = debugAngles;
@@ -239,7 +302,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
       current[d.whale].quaternion = qy.toArray() as Quat;
     }
     current.forEach((w, i) => ascii.setWhale(i, w));
-    ambientWhalesLive.presence = presence * (1 - memoryWater.consumed / 8);
+    ambientWhalesLive.presence = passageSample ? presence * passageOpacity : presence * (1 - memoryWater.consumed / 8);
     // Keep whales unbroken across the viewport (no localized rectangular cutouts behind text)
     ascii.setVeil(null);
     ascii.render(false, true);
@@ -251,7 +314,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
     // Gone while the Globe's stage is pinned: nothing to swim or draw until they are due back
     const hiddenByJourney = !reduced() && whaleDirection.presence < 0.002;
-    const consumed = memoryWater.consumed >= 8 && !memoryWater.transferring;
+    const consumed = memoryWater.consumed >= 8 && !memoryWater.transferring && !(whalePassage.active && whalePassage.progress > 0.06);
     const running = !reduced() && !hiddenByJourney && !consumed && debugTime === null;
     if (running) { seconds += dt; advanceTravel(dt); } else lastScroll = scrollY;
     // Scroll dirties the reading veil at display refresh rate. Sample it with the
@@ -282,6 +345,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   document.addEventListener('visibilitychange', visibility); motion.addEventListener('change', onMotion);
   whaleStage.refresh = schedule;
   memoryWater.refresh = schedule;
+  const unsubPassage = onWhalePassageRefresh(schedule);
   const ro = new ResizeObserver(schedule); ro.observe(document.body);
   document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); schedule(); } });
   if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
@@ -327,6 +391,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     canvas.removeEventListener('webglcontextrestored', restored);
     if (whaleStage.refresh === schedule) whaleStage.refresh = null;
     if (memoryWater.refresh === schedule) memoryWater.refresh = null;
+    unsubPassage();
     ascii.dispose(); canvas.remove();
     ambientWhalesLive.presence = 0;
     if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) { delete (window as unknown as Record<string, unknown>).__ambientWhales; }

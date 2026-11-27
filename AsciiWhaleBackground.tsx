@@ -4,7 +4,7 @@ import { playSonarPing, setSoundDepth } from './decodeAudio';
 import { MAX_PINGS, arrivalTime, echoStrength, isOpenWaterClick, pingRadius, pingStrength } from './sonarPing';
 import { waterShade } from './terminalMotion';
 import { applyAbyssPalette, applyAbyssWash, abyssPaletteScoped, globeScrollGeometry, inkMixFromAbyss, releaseAbyssPalette } from './abyssPalette';
-import { ambientWhalesLive, migrationRunway, readingZones } from './oceanDirection';
+import { ambientWhalesLive, migrationRunway, readingZones, whalePassage } from './oceanDirection';
 import { globeStageFillsScreen } from './oceanWorld';
 import { migrationAt } from './migrationScene';
 import {
@@ -160,7 +160,9 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     /** When the tab was hidden while parked: hidden time does not count, as on main. */
     let rayHiddenAt = -1;
     const rayMigrating = () => {
-      if (isFocus || prefersReducedMotion || migrationRunway.height <= 1) return false;
+      if (isFocus || prefersReducedMotion) return false;
+      if (whalePassage.active) return true;
+      if (migrationRunway.height <= 1) return false;
       const t = migrationAt(window.scrollY, migrationRunway.top, migrationRunway.height, viewH);
       return t.p > 0 && t.handoff < 1;
     };

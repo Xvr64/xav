@@ -7,11 +7,14 @@ import {
   directWhales,
   heroZone,
   mixLane,
+  notifyWhalePassage,
   smoothStepRange,
   whaleDirection,
+  whalePassage,
   whaleStage,
   type Lane
 } from './oceanDirection';
+import { WHALE_PASSAGE_STATIC_P, passageBlendWeight, passageStillness } from './whalePassageScene';
 
 // ============================================================================
 // PROGRESSIVE OCEAN ENTRY (THE COVER) & THE INTRODUCTION AFTER THE JOURNEY
@@ -309,3 +312,96 @@ export const OceanIntroduction: React.FC = React.memo(() => (
     </aside>
   </section>
 ));
+
+/**
+ * Fallback continuous-scroll runway (?magneticCV=0): zero-text open deep water between
+ * #introduction and #experience driving whalePassage progress p ∈ [0, 1] directly from scroll.
+ * Under prefers-reduced-motion: reduce, collapses to 100svh and holds the calm p = 0.54 tableau.
+ */
+export const WhalePassageRunway: React.FC = React.memo(() => {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let top = 0;
+    let height = 0;
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      const vh = Math.max(1, window.innerHeight);
+      const sy = window.scrollY;
+      const reduced = motion.matches;
+      let nextActive = false;
+      let nextProgress = 0;
+      let nextBlend = 0;
+      let nextStillness = 0;
+
+      if (reduced) {
+        const mid = sy + vh * 0.5;
+        if (height > 1 && mid >= top && mid <= top + height) {
+          nextActive = true;
+          nextProgress = WHALE_PASSAGE_STATIC_P;
+          nextBlend = 1;
+          nextStillness = passageStillness(WHALE_PASSAGE_STATIC_P);
+        }
+      } else if (height > 1) {
+        const start = top - vh * 0.25;
+        const end = top + height - vh * 0.75;
+        if (end > start && sy > start && sy < end) {
+          nextActive = true;
+          nextProgress = Math.max(0, Math.min(1, (sy - start) / (end - start)));
+          nextBlend = passageBlendWeight(nextProgress, 'scroll');
+          nextStillness = passageStillness(nextProgress);
+        }
+      }
+
+      const changed =
+        whalePassage.active !== nextActive ||
+        whalePassage.reduced !== reduced ||
+        Math.abs(whalePassage.progress - nextProgress) > 1e-4;
+      whalePassage.active = nextActive;
+      whalePassage.mode = 'scroll';
+      whalePassage.reduced = reduced;
+      whalePassage.progress = nextProgress;
+      whalePassage.blend = nextBlend;
+      whalePassage.stillness = nextStillness;
+      if (changed) notifyWhalePassage();
+    };
+
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      top = r.top + window.scrollY;
+      height = r.height;
+      update();
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', measure);
+    motion.addEventListener('change', measure);
+    measure();
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', measure);
+      motion.removeEventListener('change', measure);
+      whalePassage.active = false;
+      whalePassage.progress = 0;
+      whalePassage.blend = 0;
+      whalePassage.stillness = 0;
+      whalePassage.reduced = false;
+      notifyWhalePassage();
+    };
+  }, []);
+
+  return <div ref={ref} data-whale-passage aria-hidden="true" className="whale-passage-runway" />;
+});

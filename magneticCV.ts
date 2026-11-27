@@ -25,9 +25,11 @@ import {
   type ProfileTransferPlayhead
 } from './magneticCVState';
 import { createAbyssalCipher } from './abyssalCipher';
+import { notifyWhalePassage, whalePassage } from './oceanDirection';
 import { profileCityStops } from './profileCityStops';
 import { mountProfileMemories } from './profileMemories';
 import { MEMORY_DURATION, MEMORY_RETURN_DURATION } from './profileMemoryTimeline';
+import { WHALE_PASSAGE_DURATION_MS, WHALE_PASSAGE_RETURN_MS, passageBlendWeight, passageStillness } from './whalePassageScene';
 
 const TOLERANCE = 2;
 /** Native touch momentum can continue briefly after finger lift inside a long chapter (ms). */
@@ -115,6 +117,7 @@ export function mountMagneticCV() {
     offset: number;
     duration: number;
     isGlobeHandoff: boolean;
+    isWhalePassage?: boolean;
     landingAtBottom: boolean;
     began: number;
     startY: number;
@@ -349,6 +352,12 @@ export function mountMagneticCV() {
     (window as { __magneticDepthSurge?: number }).__magneticDepthSurge = 0;
     passage.landingAtBottom = false;
     passage.settleAll = false;
+    whalePassage.active = false;
+    whalePassage.progress = 0;
+    whalePassage.blend = 0;
+    whalePassage.stillness = 0;
+    whalePassage.reduced = false;
+    notifyWhalePassage();
     animation = null;
     visibleChapter = null;
 
@@ -427,11 +436,18 @@ export function mountMagneticCV() {
     const startY = scrollY;
     const cityMove = from === to;
     const transfer = !reduce.matches && cityMove && (dir > 0 ? cityStep === 0 : cityStep === 1);
+    const isWhalePassage = !reduce.matches && from.id === 'introduction' && to.id === 'experience' && dir === 1;
     if (isProfile(to)) selectStep(cityMove ? cityStep + dir : dir > 0 ? 0 : cityStops.length - 1, !transfer);
     const endY = isProfile(to) ? cityStops[cityStep] : dir > 0 ? to.top : to.end;
     const isGlobeHandoff = from.kind === 'globe' || to.kind === 'globe';
     const preset = transitionPresetFor(from.id, to.id, dir);
-    const duration = transfer ? (dir > 0 ? MEMORY_DURATION : MEMORY_RETURN_DURATION) : cityMove ? 540 : preset.duration;
+    const duration = isWhalePassage
+      ? WHALE_PASSAGE_DURATION_MS
+      : transfer
+        ? (dir > 0 ? MEMORY_DURATION : MEMORY_RETURN_DURATION)
+        : cityMove
+          ? 540
+          : preset.duration;
     const landingOffset = Math.max(0, endY - to.top);
     const landingAtBottom = dir < 0 && landingOffset > 40;
 
@@ -454,8 +470,13 @@ export function mountMagneticCV() {
 
     const focus = keyboard || (from.kind === 'cv' && from.el.contains(document.activeElement));
 
-    const transferPlayhead = transfer
-      ? createProfileTransferPlayhead(dir, MEMORY_DURATION, MEMORY_RETURN_DURATION, gestureId)
+    const transferPlayhead = transfer || isWhalePassage
+      ? createProfileTransferPlayhead(
+          dir,
+          isWhalePassage ? WHALE_PASSAGE_DURATION_MS : MEMORY_DURATION,
+          isWhalePassage ? WHALE_PASSAGE_RETURN_MS : MEMORY_RETURN_DURATION,
+          gestureId
+        )
       : null;
 
     lastDurationTargetMs = duration;
@@ -467,6 +488,7 @@ export function mountMagneticCV() {
       offset: Math.max(0, startY - from.top),
       duration,
       isGlobeHandoff,
+      isWhalePassage,
       landingAtBottom,
       began: now,
       startY,
@@ -583,6 +605,7 @@ export function mountMagneticCV() {
       to.el.dataset.cvArrive = '';
     }
 
+    let prevTickTime = now;
     const tick = (frameNow: number) => {
       if (!animation) return;
       if (blockedByOverlay()) {
@@ -591,6 +614,113 @@ export function mountMagneticCV() {
         clearAnimation();
         gesture.reset();
         sync();
+        return;
+      }
+
+      if (isWhalePassage && transferPlayhead) {
+        const dt = Math.max(0, frameNow - prevTickTime);
+        prevTickTime = frameNow;
+        const st = transferPlayhead.step(dt);
+        const p = st.p;
+        whalePassage.active = true;
+        whalePassage.mode = 'magnetic';
+        whalePassage.reduced = false;
+        whalePassage.progress = p;
+        whalePassage.blend = passageBlendWeight(p, 'magnetic');
+        whalePassage.stillness = passageStillness(p);
+        notifyWhalePassage();
+
+        memories?.setActive(p <= 0.06);
+        expected = Math.round(startY + (endY - startY) * p);
+        if (scrollY !== expected) jump(expected);
+
+        const outT = Math.min(1, p / 0.16) * 0.45;
+        const inT = p > 0.84 ? 0.56 + ((p - 0.84) / 0.16) * 0.44 : 0;
+        passage.depthSurge = p < 0.16 ? dir * depthPassagePhase(outT) * 0.45 : 0;
+        (window as { __magneticDepthSurge?: number }).__magneticDepthSurge = passage.depthSurge;
+
+        const outS = p >= 0.16 ? 1 : outSweepPhase(outT);
+        const outEdge = height * (-0.05 + 1.24 * outS);
+        const outPhase = phaseBase + outT * 2.8;
+        if (outS >= 1) {
+          from.el.style.translate = `0 ${expected - startY}px`;
+          from.el.style.clipPath = 'inset(50%)';
+        } else if (outS <= 0) {
+          from.el.style.translate = `0 ${expected - startY}px`;
+          from.el.style.removeProperty('clip-path');
+        } else {
+          clipChapter(from, startY, expected, outEdge, tilt, waveAmp, outPhase, false);
+        }
+
+        const inS = p <= 0.84 ? 0 : inSweepPhase(inT);
+        const inEdge = height * (-0.14 + 1.42 * inS);
+        const inPhase = phaseBase + inT * 2.8;
+        if (inS <= 0) {
+          to.el.style.translate = `0 ${expected - endY}px`;
+          to.el.style.clipPath = 'inset(50%)';
+          passage.edge = -height * 0.25;
+        } else if (inS >= 1) {
+          to.el.style.translate = `0 ${expected - endY}px`;
+          to.el.style.removeProperty('clip-path');
+          passage.edge = height * 1.35;
+        } else {
+          clipChapter(to, endY, expected, inEdge, tilt * 0.86, waveAmp * 0.86, inPhase + 0.85, true);
+          passage.edge = inEdge;
+        }
+
+        if (p < 0.165) {
+          cipher.render({
+            t: outT,
+            dir: 1,
+            outS,
+            outEdge,
+            inS: 0,
+            inEdge: -height * 0.25,
+            tilt,
+            amp: waveAmp,
+            phase: outPhase,
+            fromIsGlobe: false,
+            toIsGlobe: false
+          });
+        } else if (p > 0.835) {
+          cipher.render({
+            t: inT,
+            dir: 1,
+            outS: 1,
+            outEdge: height * 1.2,
+            inS,
+            inEdge,
+            tilt,
+            amp: waveAmp,
+            phase: inPhase,
+            fromIsGlobe: false,
+            toIsGlobe: false
+          });
+        } else {
+          cipher.clearOverlay();
+        }
+
+        if (p > 0.84) {
+          passage.progress = inT;
+          passage.titleProgress = titleArrivePhase(inT);
+          passage.bodyProgress = copyArrivePhase(inT);
+        } else {
+          passage.progress = 0;
+          passage.titleProgress = 0;
+          passage.bodyProgress = 0;
+        }
+
+        if (st.done) {
+          if (st.landedStep === 0) {
+            animation.to = from;
+            animation.endY = startY;
+            animation.dir = -1;
+            selectStep(cityStops.length - 1, true);
+          }
+          finish();
+          return;
+        }
+        frame = requestAnimationFrame(tick);
         return;
       }
 
@@ -1245,11 +1375,16 @@ export function mountMagneticCV() {
       let landedOnDestination: boolean;
       let transferStep = -1;
       if (transferPlayhead) {
-        // Both transfer steps share one scrollY: the playhead's progress picks the step.
+        // Both transfer steps (and Whale Passage) share a playhead: its progress picks the endpoint.
         const settled = resolveInterruptedTransfer(transferPlayhead.dir, transferPlayhead.p);
         landedOnDestination = settled.landedOnDestination;
         transferStep = settled.step;
-        targetY = cityStops[transferStep] ?? animation.endY;
+        if (animation.isWhalePassage) {
+          targetY = landedOnDestination ? animation.endY : animation.startY;
+          if (!landedOnDestination) selectStep(cityStops.length - 1, true);
+        } else {
+          targetY = cityStops[transferStep] ?? animation.endY;
+        }
       } else {
         const elapsed = Math.max(0, performance.now() - animation.began);
         const t = animation.duration > 0 ? elapsed / animation.duration : 1;
@@ -1449,6 +1584,7 @@ export function mountMagneticCV() {
         lastDurationTargetMs,
         lastVeilFragments,
         transitionCount,
+        whalePassage: { ...whalePassage },
         chapters: chapters.map(c => ({ id: c.id, kind: c.kind, top: c.top, end: c.end }))
       })
     };

@@ -1133,3 +1133,12 @@ html[data-globe-scroll="locked"] [data-journey-runway] * {
   .journey-runway,
   .terminal-portfolio [data-journey-runway] { height: 100svh; }
 }
+
+/* Fallback continuous-scroll runway (?magneticCV=0) for The Whale Passage between #introduction and #experience */
+.whale-passage-runway {
+  height: 170svh;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .whale-passage-runway { height: 100svh; }
+}
