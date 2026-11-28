@@ -112,6 +112,7 @@ export function mountMagneticCV() {
   let animation: {
     from: Chapter;
     to: Chapter;
+    originalTo: Chapter;
     dir: GestureDirection;
     focus: boolean;
     offset: number;
@@ -329,17 +330,21 @@ export function mountMagneticCV() {
     frame = 0;
     cipher.end();
     if (!animation) return;
-    const { from, to } = animation;
+    const { from, to, originalTo } = animation;
     if (from === to && isProfile(to)) memories?.finish(reduce.matches || cityStep > 0);
 
-    if (from.kind === 'globe') delete from.el.dataset.globeDepart;
-    else delete from.el.dataset.cvDepart;
-    if (to.kind === 'globe') delete to.el.dataset.globeArrive;
-    else delete to.el.dataset.cvArrive;
-
-    for (const ch of [from, to]) {
+    const animated = new Set<Chapter>([from, to, originalTo]);
+    for (const ch of animated) {
+      if (ch.kind === 'globe') {
+        delete ch.el.dataset.globeDepart;
+        delete ch.el.dataset.globeArrive;
+      } else {
+        delete ch.el.dataset.cvDepart;
+        delete ch.el.dataset.cvArrive;
+      }
       ch.el.style.removeProperty('translate');
       ch.el.style.removeProperty('clip-path');
+      ch.el.style.removeProperty('opacity');
       ch.el.style.removeProperty('--cv-duration');
       ch.el.style.removeProperty('--cv-dir');
     }
@@ -483,6 +488,7 @@ export function mountMagneticCV() {
     animation = {
       from,
       to,
+      originalTo: to,
       dir,
       focus,
       offset: Math.max(0, startY - from.top),
@@ -657,13 +663,21 @@ export function mountMagneticCV() {
         const inPhase = phaseBase + inT * 2.8;
         if (inS <= 0) {
           to.el.style.translate = `0 ${expected - endY}px`;
-          to.el.style.clipPath = 'inset(50%)';
+          if (p >= 0.76) {
+            // Pre-warm #experience compositor layers at opacity:0 during late open water so p ≈ 0.86 reveals without a paint stall.
+            to.el.style.opacity = '0';
+            to.el.style.removeProperty('clip-path');
+          } else {
+            to.el.style.clipPath = 'inset(50%)';
+          }
           passage.edge = -height * 0.25;
         } else if (inS >= 1) {
+          to.el.style.removeProperty('opacity');
           to.el.style.translate = `0 ${expected - endY}px`;
           to.el.style.removeProperty('clip-path');
           passage.edge = height * 1.35;
         } else {
+          to.el.style.removeProperty('opacity');
           clipChapter(to, endY, expected, inEdge, tilt * 0.86, waveAmp * 0.86, inPhase + 0.85, true);
           passage.edge = inEdge;
         }
@@ -1353,6 +1367,8 @@ export function mountMagneticCV() {
           animation.to = nextTo;
           animation.endY = isProfile(nextTo) ? cityStops[cityStep] : animation.dir > 0 ? nextTo.top : nextTo.end;
         }
+        const nextOriginalTo = fresh.find(c => c.el === animation!.originalTo.el);
+        if (nextOriginalTo) animation.originalTo = nextOriginalTo;
         finish();
       } else if (isProfile(visibleChapter)) {
         // A font swap or orientation change can move the entire section past

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { memoryWater } from './profileMemoryTimeline';
 import { WHALE_LOOK, WhaleAsciiRenderer, type WhaleState } from './whale3dRenderer';
-import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleStage, whaleStrength } from './oceanDirection';
+import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleSpinesStage, whaleStage, whaleStrength } from './oceanDirection';
 import { LANE_PROBES, LANE_SHIFT_MAX, ambientCamera, laneShiftRate, newTravel, noteScrollIntent, projectedBounds, sampleAmbientWhale, sideLanesFit, stepTravel, type AmbientComposition } from './ambientWhaleScene';
 import { samplePassageWhales } from './whalePassageScene';
 import { qRotate, skinFrames, type Quat } from './whale3dPose';
@@ -271,7 +271,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
           travel.att[i] = [Math.atan2(pw.fwd[0], -pw.fwd[2]), Math.asin(Math.max(-1, Math.min(1, pw.fwd[1]))), 0, 0];
         }
       });
-      ascii.setDepthBaseline(frame.z - 0.55, frame.z + 2.75);
+      ascii.setDepthBaseline(frame.z - 0.35, frame.z + 2.85);
     } else {
       ascii.clearDepthBaseline();
     }
@@ -291,11 +291,14 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     const presence = reduced() ? (globeZone.rects.length ? 0.5 : 1) : whaleDirection.presence;
     const readingStrength = passageSample ? mix(whaleStrength(composition.weight, ink), 1, whalePassage.blend) : whaleStrength(composition.weight, ink);
     const passageOpacity = passageSample ? passageSample.globalOpacity : 1;
-    const farFade = passageSample ? mix(WHALE_LOOK.farFade, 0.54, whalePassage.blend) : WHALE_LOOK.farFade;
+    const farFade = passageSample ? mix(WHALE_LOOK.farFade, 0.78, whalePassage.blend) : WHALE_LOOK.farFade;
     // Deep ocean blue on light water, a pale sea-glass on the abyss. Nothing masks or fills behind them: the glyphs are the whale.
     const near = WHALE_LOOK.ink, far = WHALE_LOOK.inkFar;
+    const farAbyssR = passageSample ? mix(96, 62, whalePassage.blend) : 96;
+    const farAbyssG = passageSample ? mix(134, 96, whalePassage.blend) : 134;
+    const farAbyssB = passageSample ? mix(166, 134, whalePassage.blend) : 166;
     ascii.setStyle({ opacity: presence * readingStrength * passageOpacity * (creation.active ? easeRange(creation.time, WHALES_ARRIVE_AT, WHALES_ARRIVE_AT + WHALE_FADE_SPAN) : 1), gamma: WHALE_LOOK.gamma, tone: WHALE_LOOK.tone, contrast: WHALE_LOOK.contrast, farFade, invert: ink > 0.5,
-      ink: [mix(near[0], 154, ink), mix(near[1], 188, ink), mix(near[2], 212, ink)], inkFar: [mix(far[0], 96, ink), mix(far[1], 134, ink), mix(far[2], 166, ink)] });
+      ink: [mix(near[0], 154, ink), mix(near[1], 188, ink), mix(near[2], 212, ink)], inkFar: [mix(far[0], farAbyssR, ink), mix(far[1], farAbyssG, ink), mix(far[2], farAbyssB, ink)] });
     if (debugAngles) {
       const d = debugAngles;
       const qy = new THREE.Quaternion().setFromEuler(new THREE.Euler(d.pitch, d.yaw, d.roll, 'YXZ'));
@@ -307,6 +310,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     ascii.setVeil(null);
     ascii.render(false, true);
     publishSpines();
+    if (reduced() && whalePassage.active) whaleSpinesStage.refresh?.();
   };
   const frame = (now: number) => {
     raf = 0;

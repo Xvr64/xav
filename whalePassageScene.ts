@@ -35,7 +35,6 @@ export const WHALE_PASSAGE_STATIC_P = 0.54;
 
 export interface PassageWhalePose {
   readonly visible: boolean;
-  readonly opacity: number;
   readonly position: V3;
   readonly quaternion: Quat;
   readonly scale: number;
@@ -93,41 +92,42 @@ function narrowFactor(cam: AmbientCamera): number {
 
 const sigmoid = (x: number, center: number, width: number) => 0.5 + 0.5 * Math.tanh((x - center) / width);
 
-/** Smooth C∞ 3D trajectory for Whale 0 (near, massive) or Whale 1 (far, scale anchor) at normalized p. */
+/** Smooth C∞ 3D trajectory for Whale 0 (near, massive, lower-mid) or Whale 1 (far, scale anchor, upper-opposite) at normalized p. */
 export function passagePath(i: number, p: number, cam: AmbientCamera): V3 {
   const mobile = narrowFactor(cam);
 
   if (i === 0) {
-    // Whale 0: emerges smoothly from deep right-lower -Z (-3.45 -> +0.42 desktop / +0.30 portrait)
-    // and sweeps across foreground with a majestic, wide-radius turn.
-    const xSpan = mix(0.76, 0.70, mobile) * cam.halfW;
-    const x = xSpan * (1.12 - 2.08 * p) + 0.08 * xSpan * Math.sin(Math.PI * p);
+    // Whale 0: emerges smoothly from deep right-lower -Z (-3.25 -> -0.08 desktop / -0.34 portrait)
+    // and sweeps across the lower-mid foreground with zero awkward viewport clipping.
+    const zPeak = mix(-0.08, -0.34, mobile);
+    const eIn = sigmoid(p, 0.175, 0.095);
+    const eOut = sigmoid(p, 0.92, 0.14);
+    const z = -3.25 + (3.25 + zPeak) * eIn - (zPeak + 0.14) * eOut;
 
-    const yGlide = sigmoid(p, 0.60, 0.26);
-    const yBell = Math.exp(-(((p - 0.48) / 0.38) ** 2));
-    const yStart = -0.48 * cam.halfH;
-    const yClimb = mix(0.26, 0.38, mobile) * cam.halfH;
-    const yEnd = -0.68 * cam.halfH;
-    const y = yStart + (yEnd - yStart) * yGlide + yClimb * yBell;
+    const u0 = (p - 0.10) / 0.85;
+    const xAmp = mix(0.56, 0.32, mobile);
+    const nx = xAmp * (0.92 - 2.0 * u0) + 0.04 * Math.sin(Math.PI * p);
 
-    const zPeak = mix(0.42, 0.30, mobile);
-    const eIn = sigmoid(p, 0.21, 0.105);
-    const eOut = sigmoid(p, 0.92, 0.18);
-    const z = -3.45 + (3.45 + zPeak) * eIn - (zPeak - 0.14) * eOut;
-    return [x, y, z];
+    const yDipOut = sigmoid(p, 0.94, 0.11);
+    const yArc = Math.exp(-(((p - 0.50) / 0.34) ** 2));
+    const ny = mix(-0.40, -0.36, mobile) + 0.04 * yArc - 0.24 * yDipOut;
+
+    const perspInv = (cam.z - z) / cam.z;
+    return [nx * cam.halfW * perspInv, ny * cam.halfH * perspInv, z];
   }
 
-  // Whale 1: enters from opposite side (upper-left) on deep plane z ≈ -2.74..-2.30 (~0.40–0.45x screen length)
-  const u1 = (p - 0.26) / 0.66;
-  const xSpan1 = mix(1.80, 1.32, mobile) * cam.halfW;
-  const s1 = sigmoid(p, 0.58, 0.19);
-  const bell1 = Math.exp(-(((p - 0.56) / 0.26) ** 2));
-  const x = xSpan1 * (-1.15 + 2.15 * u1) - 0.10 * xSpan1 * Math.sin(Math.PI * p);
+  // Whale 1: enters strictly off-screen upper-left on deep plane z ≈ -2.96..-2.54 (~0.40–0.46x screen length),
+  // holding the upper-opposite ocean band across the crossing window so open water separates the silhouettes.
+  const s1z = sigmoid(p, 0.58, 0.20);
+  const z = -2.96 + 0.42 * s1z;
 
-  const perspScale = (cam.z + 2.45) / cam.z;
-  const y = (0.42 - 0.68 * s1) * cam.halfH * perspScale + 0.14 * cam.halfH * bell1;
-  const z = -2.74 + 0.42 * s1;
-  return [x, y, z];
+  const u1 = (p - 0.25) / 0.56;
+  const nx = -1.78 + 2.72 * u1 + 0.05 * Math.sin(Math.PI * p);
+
+  const ny = mix(0.64, 0.54, mobile) + 0.05 * Math.sin(Math.PI * p);
+
+  const perspInv = (cam.z - z) / cam.z;
+  return [nx * cam.halfW * perspInv, ny * cam.halfH * perspInv, z];
 }
 
 export interface PassageSampleOptions {
@@ -153,10 +153,10 @@ export function samplePassageWhales(
   const blend = reduced ? 1 : passageBlendWeight(p, mode);
 
   // Fade Whale 0 cleanly out of the abyssal hush (0.08..0.24) so there is zero pop-in.
+  // Whale 1 enters strictly off-screen left at p = 0.25 and swims naturally into view.
   const whale0Fade = reduced ? 1 : mode === 'scroll'
     ? (p < 0.08 ? 1 - smoothRange(p, 0.02, 0.08) : smoothRange(p, 0.09, 0.24))
     : smoothRange(p, 0.08, 0.24);
-  const whale1Fade = reduced ? 1 : smoothRange(p, 0.25, 0.36);
 
   const dp = 0.015;
   const poses: PassageWhalePose[] = [];
@@ -201,11 +201,9 @@ export function samplePassageWhales(
     const beat = beatBody(orientWhale(fwd, Y_AXIS, bank), articulation, scale);
     const position: V3 = [pos[0] + beat.offset[0], pos[1] + beat.offset[1], pos[2] + beat.offset[2]];
     const visible = i === 0 ? (reduced || p >= 0.07) : (reduced || p >= 0.25);
-    const opacity = i === 0 ? whale0Fade : whale1Fade;
 
     poses.push({
       visible,
-      opacity,
       position,
       quaternion: beat.quaternion,
       scale,

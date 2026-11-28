@@ -95,24 +95,39 @@ for (const [width, height] of [[1440, 900], [1280, 800], [390, 844], [320, 740]]
       prevPoses = s.whales;
     }
 
-    // Crossing midpoint (p = 0.54): scale-anchor ratio and viewport framing
+    // Crossing midpoint (p = 0.54): scale-anchor ratio, viewport framing (>= 85%), and open-water vertical separation
     const mid = samplePassageWhales(0.54, 2.7, width, height);
     assert.equal(mid.whales[0].visible, true);
     assert.equal(mid.whales[1].visible, true);
-    assert.ok(mid.whales[0].position[2] > (width < 768 ? 0.22 : 0.35), 'Whale 0 reaches crisp foreground plane');
-    assert.ok(mid.whales[1].position[2] < -2.35, 'Whale 1 stays on distant scale-anchor plane');
+    assert.ok(mid.whales[0].position[2] > (width < 768 ? -0.55 : -0.25), `Whale 0 reaches crisp near plane (${mid.whales[0].position[2].toFixed(2)})`);
+    assert.ok(mid.whales[1].position[2] < -2.45, 'Whale 1 stays on distant scale-anchor plane');
 
     const len0 = projectedLengthPx(mid.whales[0], cam, width, height);
     const len1 = projectedLengthPx(mid.whales[1], cam, width, height);
     const ratio = len1 / Math.max(1e-4, len0);
-    assert.ok(ratio >= 0.32 && ratio <= 0.56, `far/near projected length ratio ${ratio.toFixed(3)}`);
+    assert.ok(ratio >= 0.32 && ratio <= 0.50, `far/near projected length ratio ${ratio.toFixed(3)} (Whale 0 >= 2x Whale 1)`);
 
-    // Mobile & desktop framing: both whales stay well inside the viewport at p = 0.54
+    // Whale 1 enters strictly off-screen left at p = 0.25 (zero pop-in)
+    const enter1 = samplePassageWhales(0.25, 1.25, width, height);
+    const enter1Bounds = projectedBounds(enter1.whales[1], cam);
+    assert.ok(enter1Bounds[1] < -1.0, `Whale 1 starts off-screen left at p=0.25 (${enter1Bounds[1].toFixed(2)})`);
+
+    // Mobile & desktop framing (>= 85% unclipped at p = 0.54)
     for (let i = 0; i < 2; i++) {
       const [x0, x1, y0, y1] = projectedBounds(mid.whales[i], cam);
       const fracX = Math.max(0, Math.min(1, x1) - Math.max(-1, x0)) / Math.max(1e-4, x1 - x0);
       const fracY = Math.max(0, Math.min(1, y1) - Math.max(-1, y0)) / Math.max(1e-4, y1 - y0);
-      assert.ok(fracX >= 0.55 && fracY >= 0.55, `whale ${i} framed (${fracX.toFixed(2)} x ${fracY.toFixed(2)})`);
+      assert.ok(fracX >= 0.85 && fracY >= 0.85, `whale ${i} framed (${fracX.toFixed(2)} x ${fracY.toFixed(2)})`);
+    }
+
+    // Clear band of open water between Whale 0 (lower-mid) and Whale 1 (upper-opposite) across crossing [0.32, 0.82]
+    for (let k = 0; k <= 25; k++) {
+      const pc = 0.32 + 0.50 * (k / 25);
+      const sc = samplePassageWhales(pc, pc * 5.1, width, height);
+      const b0 = projectedBounds(sc.whales[0], cam);
+      const b1 = projectedBounds(sc.whales[1], cam);
+      const gap = b1[2] - b0[3];
+      assert.ok(gap > 0.08, `Whales vertically separated at p=${pc.toFixed(2)}: gap=${gap.toFixed(3)}`);
     }
   });
 }
@@ -151,11 +166,17 @@ test('depth-weighted wake scaling differentiates near vs far whale currents with
   assert.ok(out.bodies[1].strength > out.bodies[5].strength * 1.5, 'near whale wake strength clearly stronger than far whale');
 });
 
-test('solo-whale distance fade baseline and manta suppression are wired cleanly', () => {
+test('solo-whale distance fade baseline, reduced-motion wake sync, and manta suppression are wired cleanly', () => {
   const rendererSrc = readFileSync(new URL('./whale3dRenderer.ts', import.meta.url), 'utf8');
   assert.ok(rendererSrc.includes('setDepthBaseline('), 'solo whale distance fade baseline exposed');
   assert.ok(rendererSrc.includes('this.depthBaseline'), 'render() applies depthBaseline');
 
   const bgSrc = readFileSync(new URL('./AsciiWhaleBackground.tsx', import.meta.url), 'utf8');
   assert.ok(bgSrc.includes('if (whalePassage.active) return true;'), 'manta ray suppressed during active passage');
+
+  const runtimeSrc = readFileSync(new URL('./ambientWhaleRuntime.ts', import.meta.url), 'utf8');
+  assert.ok(runtimeSrc.includes('whaleSpinesStage.refresh?.()'), 'reduced-motion runtime notifies ocean when spines publish');
+
+  const oceanSrc = readFileSync(new URL('./asciiOcean.ts', import.meta.url), 'utf8');
+  assert.ok(oceanSrc.includes('whaleSpinesStage.refresh = onSpinesReady'), 'ocean subscribes to reduced-motion spine updates');
 });

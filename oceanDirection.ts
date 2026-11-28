@@ -110,6 +110,8 @@ export const fixedCopy: { rects: HeroRect[]; version: number } = { rects: [], ve
 
 /** Wakes the whales' frame loop when something it waits on changes outside of a scroll. */
 export const whaleStage: { refresh: (() => void) | null } = { refresh: null };
+/** Wakes the ocean's reduced-motion static wake pass once whale spines are published. */
+export const whaleSpinesStage: { refresh: (() => void) | null } = { refresh: null };
 
 /**
  * Each piece of fixed copy publishes its own boxes under its own name, so one never erases

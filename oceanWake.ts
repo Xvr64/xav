@@ -180,7 +180,7 @@ export function trackWake(
       body.strength = strength;
       const stirs = strength;
       body.churn = WAKE.churn[k] * stirs;
-      body.spread = WAKE.stirReach[k];
+      body.spread = WAKE.stirReach[k] * (0.58 + 0.42 * scaleW);
       body.wash = WAKE.wash[k];
       body.bow = WAKE.bow[k] * stirs;
       body.flank = WAKE.flank[k] * stirs;

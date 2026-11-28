@@ -13,7 +13,7 @@ import {
   waterAt,
   type OceanGeometry
 } from './oceanWorld';
-import { ambientWhalesLive, onWhalePassageRefresh, whalePassage } from './oceanDirection';
+import { ambientWhalesLive, onWhalePassageRefresh, whalePassage, whaleSpinesStage } from './oceanDirection';
 import { oceanEffects, type OceanEffects } from './oceanExperiments';
 import { newWaterInertia, resetWaterInertia, stepWaterInertia, waterSettling } from './waterInertia';
 import { SEA_MAX_EDGES, SEA_MAX_STATES, layoutSea, packSea, type SeaSection } from './seaState';
@@ -229,6 +229,8 @@ uniform float uWakeRow;
 // How far moved water carries the currents (px), the share of a wake's cells that hold a stroke,
 // their ink, and how far that ink is lifted off the water
 uniform vec4 uWakeGain;
+// Passage envelope (0 outside The Whale Passage, 0..1 during the encounter)
+uniform float uPassage;
 #endif
 out vec4 outCell;
 ${COMMON}
@@ -427,10 +429,24 @@ void main() {
 #endif
 
 #ifdef WAKE
-  // Emit only inside the whale's fading, directional memory, propagating subtly off bow/flanks/flukes
+  // Strictly during The Whale Passage (uPassage > 0), establish a soft deep-water ASCII current bed
+  // that visibly hushes, slows, and thins out as stillness approaches 1.0.
+  if (uPassage > 0.001) {
+    float bedWave = smoothstep(0.38, 0.68, field);
+    float bedDensity = uPassage * mix(0.42, 0.07, stillness) * bedWave;
+    float bedInk = uPassage * mix(0.56, 0.16, stillness) * (0.72 + 0.28 * bedWave);
+    float bedIdx = tone < 0.44 ? 2.0 : (tone < 0.78 ? 4.0 : 5.0);
+    if (bedDensity > present) {
+      present = bedDensity;
+      ink = max(ink, bedInk);
+      index = bedIdx;
+    }
+  }
+  // Emit inside the whale's fading, directional memory, propagating off bow/flanks/flukes
   // when uWakeGain.y > 0 during The Whale Passage.
-  float bowDrift = smoothstep(0.05, 0.44, moved) * 0.62 * step(0.001, uWakeGain.y);
-  float trail = max(stirred, bowDrift);
+  float bowDrift = smoothstep(0.025, 0.28, moved) * 0.82 * step(0.001, uWakeGain.y);
+  float outerDrift = smoothstep(0.015, 0.18, moved) * 0.46 * step(0.001, uWakeGain.y);
+  float trail = max(max(stirred, bowDrift), outerDrift);
   vec2 trailLine = moved > 0.02 ? vec2(wake.x * wake.x - wake.y * wake.y, 2.0 * wake.x * wake.y) / (moved * moved) : vec2(1.0, 0.0);
   line = line * stroke * (1.0 - trail) + trailLine * trail;
   filled = mix(filled, uWakeGain.y, trail);
@@ -440,17 +456,33 @@ void main() {
 #endif
 
 #if defined(FLOW) || defined(WAKE)
-  if (stroke > 0.3) {
+  float minStroke = 0.3;
+#ifdef WAKE
+  if (uPassage > 0.001 && trail > 0.01) minStroke = 0.18;
+#endif
+  if (stroke > minStroke) {
     vec2 heading = line / max(length(line), 1.0e-4);
     // Each cell leans a little its own way, so the border between two strokes is never a line
     float levelness = heading.x + (hash12(cell * 3.17 + 9.2) - 0.5) * 0.2;
     float weight = stroke + (level - 0.5) * 0.22;
-    // Level strokes by weight ( - ~ ≈ ), a lean where the water turns, and where it runs
-    // straight up or down the page the upright pair
-    if (levelness > 0.5) index = weight < 0.56 ? 4.0 : (weight < 0.84 ? 5.0 : 8.0);
-    else if (levelness < -0.62) index = weight < 0.7 ? 3.0 : 11.0;
-    else index = heading.y > 0.0 ? 10.0 : 9.0;
-    float drawn = smoothstep(0.3, 0.72, stroke);
+    // During The Whale Passage wake, favour flowing ocean current strokes ( · - ~ ≈ / \ ) over harsh | ticks
+    bool passageWake = false;
+#ifdef WAKE
+    passageWake = uPassage > 0.001 && trail > 0.05;
+#endif
+    if (passageWake) {
+      if (weight < 0.34) index = 2.0;
+      else if (levelness > -0.18) index = weight < 0.52 ? 4.0 : (weight < 0.80 ? 5.0 : 8.0);
+      else if (levelness < -0.78) index = weight < 0.65 ? 5.0 : 8.0;
+      else index = heading.y > 0.0 ? 10.0 : 9.0;
+    } else {
+      // Level strokes by weight ( - ~ ≈ ), a lean where the water turns, and where it runs
+      // straight up or down the page the upright pair
+      if (levelness > 0.5) index = weight < 0.56 ? 4.0 : (weight < 0.84 ? 5.0 : 8.0);
+      else if (levelness < -0.62) index = weight < 0.7 ? 3.0 : 11.0;
+      else index = heading.y > 0.0 ? 10.0 : 9.0;
+    }
+    float drawn = smoothstep(minStroke, 0.68, stroke);
     present = max(present, filled * drawn);
     ink = max(ink, inked * drawn * mix(0.72, 1.0, level));
   }
@@ -672,7 +704,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     if (screen) gl.deleteProgram(screen.program);
     cells = link(gl, living() ? livingCells(fx) : CELLS);
     wakeStep = fx.wake && cells ? link(gl, WAKE_STEP) : null;
-    const surface = fx.flow ? LIVING_SCREEN : SCREEN;
+    const surface = fx.flow || fx.wake ? LIVING_SCREEN : SCREEN;
     screen = link(gl, fx.wake ? wakeScreen(surface) : surface);
     if (living() && (!cells || !screen || (fx.wake && !wakeStep))) {
       if (cells) gl.deleteProgram(cells.program);
@@ -837,7 +869,40 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   const passageDepthScale = () => {
     const depths = (ambientWhalesLive as { depths?: readonly number[] }).depths;
     if (!depths) return undefined;
-    return [0, 1].map((i) => Math.max(0.42, Math.min(1, 0.45 + 0.55 * ((depths[i] + 2.8) / 3.2))));
+    return [0, 1].map((i) => Math.max(0.36, Math.min(1, 0.36 + 0.64 * ((depths[i] + 2.75) / 3.05))));
+  };
+  const seedTangentWake = (strengthMult: number) => {
+    const scaleArr = passageDepthScale() ?? [1, 0.40];
+    let count = 0;
+    for (let whale = 0; whale < ambientWhalesLive.spines.length; whale++) {
+      const spine = ambientWhalesLive.spines[whale];
+      let length = 0;
+      for (let n = 4; n < 48; n += 4) length += Math.hypot(spine[n * 2] - spine[n * 2 - 8], spine[n * 2 + 1] - spine[n * 2 - 7]);
+      const girth = Number.isFinite(length) ? length * WAKE.girthOfLength : 0;
+      if (!(girth > 1)) continue;
+      const scaleW = scaleArr[whale] ?? 1;
+      for (let k = 0; k < WAKE.nodes.length && count < WAKE_BODIES; k++) {
+        const n = WAKE.nodes[k];
+        const x = spine[n * 2];
+        const y = spine[n * 2 + 1];
+        const ax = spine[(n - 3) * 2] - spine[(n + 3) * 2];
+        const ay = spine[(n - 3) * 2 + 1] - spine[(n + 3) * 2 + 1];
+        const axis = Math.hypot(ax, ay);
+        const r = girth * WAKE.girth[k];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || axis <= 1e-3 || r <= 1) continue;
+        const body = oceanWake.bodies[count++];
+        body.x = x; body.y = y; body.r = r;
+        body.ux = ax / axis; body.uy = ay / axis;
+        body.strength = strengthMult * scaleW;
+        body.churn = Math.max(WAKE.churn[k], 0.24) * body.strength;
+        body.spread = WAKE.stirReach[k] * (0.58 + 0.42 * scaleW);
+        body.wash = WAKE.wash[k];
+        body.bow = Math.max(WAKE.bow[k], 0.26) * body.strength;
+        body.flank = Math.max(WAKE.flank[k], 0.22) * body.strength;
+      }
+    }
+    oceanWake.count = count;
+    return count;
   };
 
   /**
@@ -855,36 +920,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      const scaleArr = passageDepthScale() ?? [1, 0.48];
-      let count = 0;
-      for (let whale = 0; whale < ambientWhalesLive.spines.length; whale++) {
-        const spine = ambientWhalesLive.spines[whale];
-        let length = 0;
-        for (let n = 4; n < 48; n += 4) length += Math.hypot(spine[n * 2] - spine[n * 2 - 8], spine[n * 2 + 1] - spine[n * 2 - 7]);
-        const girth = Number.isFinite(length) ? length * WAKE.girthOfLength : 0;
-        if (!(girth > 1)) continue;
-        const scaleW = scaleArr[whale] ?? 1;
-        for (let k = 0; k < WAKE.nodes.length && count < WAKE_BODIES; k++) {
-          const n = WAKE.nodes[k];
-          const x = spine[n * 2];
-          const y = spine[n * 2 + 1];
-          const ax = spine[(n - 3) * 2] - spine[(n + 3) * 2];
-          const ay = spine[(n - 3) * 2 + 1] - spine[(n + 3) * 2 + 1];
-          const axis = Math.hypot(ax, ay);
-          const r = girth * WAKE.girth[k];
-          if (!Number.isFinite(x) || !Number.isFinite(y) || axis <= 1e-3 || r <= 1) continue;
-          const body = oceanWake.bodies[count++];
-          body.x = x; body.y = y; body.r = r;
-          body.ux = ax / axis; body.uy = ay / axis;
-          body.strength = 0.72 * scaleW;
-          body.churn = WAKE.churn[k] * body.strength;
-          body.spread = WAKE.stirReach[k];
-          body.wash = WAKE.wash[k];
-          body.bow = WAKE.bow[k] * body.strength;
-          body.flank = WAKE.flank[k] * body.strength;
-        }
-      }
-      oceanWake.count = count;
+      const count = seedTangentWake(0.88);
       wakeLive = count ? WAKE_LINGER : 0;
     } else {
       const swimming = !reduce && !creation.active;
@@ -898,6 +934,10 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
         oceanWake,
         pb > 0 ? passageDepthScale() : undefined
       );
+      // When paused mid-passage (?magneticCV=0), sustain gentle tangent glide currents around visible whales.
+      if (oceanWake.count === 0 && pb > 0.05 && swimming && ambientWhalesLive.presence > 0.05) {
+        seedTangentWake(0.62 * pb);
+      }
       if (oceanWake.count) wakeLive = WAKE_LINGER;
       else if (wakeLive > 0) {
         wakeLive = Math.max(0, wakeLive - elapsed);
@@ -917,8 +957,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       wakeRow = firstRow;
       return;
     }
-    const passes = staticSeed ? 3 : 1;
-    const stepElapsed = staticSeed ? 0.12 : elapsed;
+    const passes = staticSeed ? 4 : 1;
+    const stepElapsed = staticSeed ? 0.14 : elapsed;
     wakeBodies.fill(0);
     wakeMoves.fill(0);
     wakeSheds.fill(0);
@@ -946,9 +986,11 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       gl.uniform1f(wu.uRowShift, p === 0 ? firstRow - wakeRow : 0);
       // Decay and transport follow elapsed seconds, including slower mobile frames.
       const steps = stepElapsed * WAKE_HZ;
-      const driftPx = WAKE_KEEP.drift * (1 + 0.45 * pb) * view.ratio * steps;
-      const spreadFrac = 1 - (1 - Math.min(0.24, WAKE_KEEP.spread * (1 + 0.35 * pb))) ** steps;
-      gl.uniform4f(wu.uKeep, WAKE_KEEP.flow ** steps, WAKE_KEEP.churn ** steps, driftPx, spreadFrac);
+      const driftPx = WAKE_KEEP.drift * (1 + 1.05 * pb) * view.ratio * steps;
+      const spreadFrac = 1 - (1 - Math.min(0.26, WAKE_KEEP.spread * (1 + 1.0 * pb))) ** steps;
+      const flowKeep = pb > 0 ? Math.min(0.98, WAKE_KEEP.flow + 0.018 * pb) : WAKE_KEEP.flow;
+      const churnKeep = pb > 0 ? Math.min(0.985, WAKE_KEEP.churn + 0.012 * pb) : WAKE_KEEP.churn;
+      gl.uniform4f(wu.uKeep, flowKeep ** steps, churnKeep ** steps, driftPx, spreadFrac);
       gl.uniform2f(wu.uTake, 1 - (1 - WAKE_KEEP.take) ** steps, wakeSteps++ % 2);
       gl.uniform4fv(wu.uBody, wakeBodies);
       gl.uniform4fv(wu.uMove, wakeMoves);
@@ -1008,15 +1050,16 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     }
     if (fx.wake) {
       const pb = passageBlendNow();
-      const wakeCarry = WAKE_SHOW.carry + 0.9 * pb;
-      const wakeDensity = WAKE_SHOW.density + 0.44 * pb;
-      const wakeInk = WAKE_SHOW.ink + 0.48 * pb;
-      const wakeLift = WAKE_SHOW.lift + 0.16 * pb;
+      const wakeCarry = WAKE_SHOW.carry + 1.8 * pb;
+      const wakeDensity = WAKE_SHOW.density + 0.82 * pb;
+      const wakeInk = WAKE_SHOW.ink + 0.94 * pb;
+      const wakeLift = WAKE_SHOW.lift + 0.24 * pb;
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, wakeTextures[wakeFront]);
       gl.uniform1i(cu.uWake, 2);
       gl.uniform1f(cu.uWakeRow, firstRow - wakeRow);
       gl.uniform4f(cu.uWakeGain, wakeCarry * cellH, wakeDensity, wakeInk, wakeLift);
+      gl.uniform1f(cu.uPassage, pb);
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1212,6 +1255,13 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   document.addEventListener('visibilitychange', onVisibility);
   motionQuery.addEventListener('change', onMotion);
   const unsubPassage = onWhalePassageRefresh?.(schedule);
+  const onSpinesReady = () => {
+    if (reduce) {
+      lastScroll = NaN;
+      schedule();
+    }
+  };
+  if (whaleSpinesStage) whaleSpinesStage.refresh = onSpinesReady;
   resize();
 
   return {
@@ -1219,6 +1269,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       disposed = true;
       cancelAnimationFrame(raf);
       unsubPassage?.();
+      if (whaleSpinesStage && whaleSpinesStage.refresh === onSpinesReady) whaleSpinesStage.refresh = null;
       resizeObserver.disconnect();
       pageObserver.disconnect();
       window.removeEventListener('scroll', schedule);

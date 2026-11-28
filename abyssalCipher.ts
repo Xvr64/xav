@@ -1524,6 +1524,7 @@ export function createAbyssalCipher(): AbyssalCipher {
       else setupArrivingCV(opts.toEl, opts.duration, opts.toLandingOffset, opts.landingAtBottom, opts.preset);
 
       buildCurrentCarriers(opts.dir, opts.preset);
+      updateArrivingPlanes(0, opts.dir);
 
       active = true;
       canvas.style.display = 'block';
