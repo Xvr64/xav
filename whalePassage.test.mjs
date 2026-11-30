@@ -7,7 +7,9 @@ import {
   passageBlendWeight,
   passagePath,
   passageStillness,
-  samplePassageWhales
+  samplePassageReveal,
+  samplePassageWhales,
+  wordPassageReveal
 } from './whalePassageScene.ts';
 import { ambientCamera, projectedBounds } from './ambientWhaleScene.ts';
 import { qRotate, vLen, vSub } from './whale3dPose.ts';
@@ -179,4 +181,33 @@ test('solo-whale distance fade baseline, reduced-motion wake sync, and manta sup
 
   const oceanSrc = readFileSync(new URL('./asciiOcean.ts', import.meta.url), 'utf8');
   assert.ok(oceanSrc.includes('whaleSpinesStage.refresh = onSpinesReady'), 'ocean subscribes to reduced-motion spine updates');
+});
+
+test('swimming whales reveal upper copy left-to-right and lower copy right-to-left without cipher scramble', () => {
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const early = samplePassageReveal(0.14, width, height);
+    assert.equal(wordPassageReveal(width * 0.2, height * 0.2, early), 0, 'upper copy hidden while intro fades');
+    assert.equal(wordPassageReveal(width * 0.8, height * 0.7, early), 0, 'lower copy hidden while intro fades');
+
+    const mid = samplePassageReveal(0.50, width, height);
+    const upperLeft = wordPassageReveal(width * 0.15, height * 0.18, mid);
+    const upperRight = wordPassageReveal(width * 0.85, height * 0.18, mid);
+    assert.ok(upperLeft > upperRight, `Whale 1 reveals upper copy left-to-right on ${width}x${height} (${upperLeft.toFixed(2)} > ${upperRight.toFixed(2)})`);
+
+    const lowerRight = wordPassageReveal(width * 0.85, height * 0.68, mid);
+    const lowerLeft = wordPassageReveal(width * 0.10, height * 0.68, mid);
+    assert.ok(lowerRight > lowerLeft, `Whale 0 reveals lower copy right-to-left on ${width}x${height} (${lowerRight.toFixed(2)} > ${lowerLeft.toFixed(2)})`);
+
+    const late = samplePassageReveal(0.95, width, height);
+    for (const fx of [0.05, 0.5, 0.95]) {
+      for (const fy of [0.15, 0.5, 0.85]) {
+        assert.equal(wordPassageReveal(width * fx, height * fy, late), 1, `all copy settled by p=0.95 at (${fx},${fy})`);
+      }
+    }
+  }
+
+  const magneticSrc = readFileSync(new URL('./magneticCV.ts', import.meta.url), 'utf8');
+  assert.match(magneticSrc, /if \(isWhalePassage\) \{\s+lastVeilFragments = 0;/, 'Whale Passage skips cipher.begin');
+  assert.ok(magneticSrc.includes('samplePassageReveal(p, width, height)'), 'Whale Passage drives word reveal from swimming whales');
+  assert.ok(magneticSrc.includes('wordPassageReveal(w.x, w.blockY, reveal)'), 'Whale Passage applies per-word whale wake reveal');
 });

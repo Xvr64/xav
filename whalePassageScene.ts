@@ -225,3 +225,104 @@ export function samplePassageWhales(
     whales: [poses[0], poses[1]]
   };
 }
+
+export interface PassageRevealState {
+  readonly p: number;
+  /** Viewport Y dividing Whale 1's upper sweep (left → right) from Whale 0's lower sweep (right → left). */
+  readonly splitY: number;
+  /** Whale 1 (upper, left → right) reveal front X in viewport px. */
+  readonly upperFrontX: number;
+  /** Whale 1 (upper) reveal feather width in px. */
+  readonly upperFeather: number;
+  /** Whale 1 active presence [0..1]. */
+  readonly upperPresence: number;
+  /** Whale 0 (lower, right → left) reveal front X in viewport px. */
+  readonly lowerFrontX: number;
+  /** Whale 0 (lower) reveal feather width in px. */
+  readonly lowerFeather: number;
+  /** Whale 0 active presence [0..1]. */
+  readonly lowerPresence: number;
+  /** Safety floor [0..1] over late passage guaranteeing 100% crisp settle before p = 1. */
+  readonly settleFloor: number;
+}
+
+/** Project a 3D world point to viewport pixels using the ambient whale camera. */
+function projectPointPx(pt: V3, cam: AmbientCamera, width: number, height: number): [number, number] {
+  const d = Math.max(0.2, cam.z - pt[2]);
+  const nx = (pt[0] * cam.z) / (d * cam.halfW);
+  const ny = (pt[1] * cam.z) / (d * cam.halfH);
+  return [(nx + 1) * 0.5 * width, (1 - ny) * 0.5 * height];
+}
+
+/**
+ * Sample the screen-space text-reveal fronts carried by both swimming whales at passage progress p ∈ [0, 1].
+ * Whale 1 (upper) unveils upper copy left → right; Whale 0 (lower, foreground) unveils lower copy right → left.
+ */
+export function samplePassageReveal(rawP: number, width: number, height: number): PassageRevealState {
+  const p = clamp01(rawP);
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const cam = ambientCamera(w, h);
+  const sample = samplePassageWhales(p, p * (WHALE_PASSAGE_DURATION_MS / 1000), w, h);
+
+  const w0 = sample.whales[0];
+  const w1 = sample.whales[1];
+  const fwd0 = qRotate(w0.quaternion, [0, 0, -1]);
+  const fwd1 = qRotate(w1.quaternion, [0, 0, -1]);
+
+  const nose0 = projectPointPx(
+    [w0.position[0] + fwd0[0] * 0.5 * w0.scale, w0.position[1] + fwd0[1] * 0.5 * w0.scale, w0.position[2] + fwd0[2] * 0.5 * w0.scale],
+    cam, w, h
+  );
+  const mid0 = projectPointPx(w0.position, cam, w, h);
+  const nose1 = projectPointPx(
+    [w1.position[0] + fwd1[0] * 0.5 * w1.scale, w1.position[1] + fwd1[1] * 0.5 * w1.scale, w1.position[2] + fwd1[2] * 0.5 * w1.scale],
+    cam, w, h
+  );
+  const mid1 = projectPointPx(w1.position, cam, w, h);
+
+  // Split band sits cleanly between Whale 1's upper lane and Whale 0's lower lane.
+  const splitY = mix(mid1[1], mid0[1], 0.44);
+
+  // Whale 1 swims left -> right: reveal trails just behind its head/dorsal fin.
+  const upperFrontX = mix(nose1[0], mid1[0], 0.35);
+  const upperFeather = Math.max(96, w * 0.14);
+  const upperPresence = smoothRange(p, 0.24, 0.36);
+
+  // Whale 0 emerges on the right and swims right -> left: reveal trails its shoulder/pectoral zone.
+  const lowerFrontX = mix(nose0[0], mid0[0], 0.5) - w * 0.08;
+  const lowerFeather = Math.max(110, w * 0.16);
+  const lowerPresence = smoothRange(p, 0.20, 0.34);
+
+  // Guarantee every edge word settles cleanly to 1.0 before the passage hands off.
+  const settleFloor = smoothRange(p, 0.82, 0.94);
+
+  return {
+    p,
+    splitY,
+    upperFrontX,
+    upperFeather,
+    upperPresence,
+    lowerFrontX,
+    lowerFeather,
+    lowerPresence,
+    settleFloor
+  };
+}
+
+/**
+ * Reveal weight [0..1] for a word at viewport center (x, blockY) during the Whale Passage.
+ * Upper-band copy unveils left -> right in Whale 1's wake; lower-band copy unveils right -> left in Whale 0's wake.
+ */
+export function wordPassageReveal(x: number, blockY: number, reveal: PassageRevealState): number {
+  if (reveal.p <= 0.16) return 0;
+  let whaleReveal: number;
+  if (blockY < reveal.splitY) {
+    const t = clamp01((reveal.upperFrontX - x) / reveal.upperFeather + 0.5);
+    whaleReveal = smooth5(t) * reveal.upperPresence;
+  } else {
+    const t = clamp01((x - reveal.lowerFrontX) / reveal.lowerFeather + 0.5);
+    whaleReveal = smooth5(t) * reveal.lowerPresence;
+  }
+  return Math.max(whaleReveal, reveal.settleFloor);
+}

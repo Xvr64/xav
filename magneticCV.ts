@@ -29,7 +29,15 @@ import { notifyWhalePassage, whalePassage } from './oceanDirection';
 import { profileCityStops } from './profileCityStops';
 import { mountProfileMemories } from './profileMemories';
 import { MEMORY_DURATION, MEMORY_RETURN_DURATION } from './profileMemoryTimeline';
-import { WHALE_PASSAGE_DURATION_MS, WHALE_PASSAGE_RETURN_MS, passageBlendWeight, passageStillness } from './whalePassageScene';
+import {
+  WHALE_PASSAGE_DURATION_MS,
+  WHALE_PASSAGE_RETURN_MS,
+  passageBlendWeight,
+  passageStillness,
+  samplePassageReveal,
+  smoothRange,
+  wordPassageReveal
+} from './whalePassageScene';
 
 const TOLERANCE = 2;
 /** Native touch momentum can continue briefly after finger lift inside a long chapter (ms). */
@@ -124,6 +132,8 @@ export function mountMagneticCV() {
     startY: number;
     endY: number;
     transferPlayhead?: ProfileTransferPlayhead | null;
+    whaleRevealWords?: { el: HTMLElement; x: number; blockY: number }[];
+    whaleRevealRows?: { el: HTMLElement; leftX: number; rightX: number; centerY: number }[];
   } | null = null;
 
   let frame = 0;
@@ -330,8 +340,21 @@ export function mountMagneticCV() {
     frame = 0;
     cipher.end();
     if (!animation) return;
-    const { from, to, originalTo } = animation;
+    const { from, to, originalTo, whaleRevealWords, whaleRevealRows } = animation;
     if (from === to && isProfile(to)) memories?.finish(reduce.matches || cityStep > 0);
+
+    if (whaleRevealWords) {
+      for (const w of whaleRevealWords) {
+        w.el.style.opacity = '1';
+        w.el.style.removeProperty('transform');
+      }
+    }
+    if (whaleRevealRows) {
+      for (const row of whaleRevealRows) {
+        row.el.style.removeProperty('--whale-datum');
+        delete row.el.dataset.whaleUpper;
+      }
+    }
 
     const animated = new Set<Chapter>([from, to, originalTo]);
     for (const ch of animated) {
@@ -341,10 +364,12 @@ export function mountMagneticCV() {
       } else {
         delete ch.el.dataset.cvDepart;
         delete ch.el.dataset.cvArrive;
+        delete ch.el.dataset.whaleReveal;
       }
       ch.el.style.removeProperty('translate');
       ch.el.style.removeProperty('clip-path');
       ch.el.style.removeProperty('opacity');
+      ch.el.style.removeProperty('visibility');
       ch.el.style.removeProperty('--cv-duration');
       ch.el.style.removeProperty('--cv-dir');
     }
@@ -568,21 +593,65 @@ export function mountMagneticCV() {
     passage.bodyProgress = 0;
     passage.depthSurge = 0;
 
-    // Sample typography, lines & Globe geometry ONCE while departing chapter sits cleanly at rest.
-    lastVeilFragments = cipher.begin({
-      fromEl: from.el,
-      fromKind: from.kind,
-      toEl: to.el,
-      toKind: to.kind,
-      dir,
-      duration,
-      toLandingOffset: landingOffset,
-      landingAtBottom,
-      preset
-    });
-
     const height = innerHeight;
     const width = innerWidth;
+
+    // During The Whale Passage (#introduction -> #experience), skip the Abyssal Cipher
+    // text-deciphering animation completely: #introduction fades cleanly into open water and
+    // the swimming whales themselves unveil #experience's copy in their wake.
+    let whaleRevealWords: { el: HTMLElement; x: number; blockY: number }[] | undefined;
+    let whaleRevealRows: { el: HTMLElement; leftX: number; rightX: number; centerY: number }[] | undefined;
+    if (isWhalePassage) {
+      lastVeilFragments = 0;
+      const yShift = startY - endY;
+      const blockCenters = new Map<Element, number>();
+      const blockCenterY = (el: HTMLElement): number => {
+        const block = el.closest('.exp-entry, .section-head') ?? el;
+        let cy = blockCenters.get(block);
+        if (cy === undefined) {
+          const br = block.getBoundingClientRect();
+          cy = br.top + yShift + br.height * 0.5;
+          blockCenters.set(block, cy);
+        }
+        return cy;
+      };
+      whaleRevealWords = [...to.el.querySelectorAll<HTMLElement>('.ascii-word')].map(el => {
+        const r = el.getBoundingClientRect();
+        return {
+          el,
+          x: r.left + r.width * 0.5,
+          blockY: blockCenterY(el)
+        };
+      });
+      const splitRef = samplePassageReveal(0.5, width, height).splitY;
+      whaleRevealRows = [...to.el.querySelectorAll<HTMLElement>('.exp-entry')].map(el => {
+        const r = el.getBoundingClientRect();
+        const centerY = r.top + yShift + r.height * 0.5;
+        if (centerY < splitRef) el.dataset.whaleUpper = '';
+        else delete el.dataset.whaleUpper;
+        el.style.setProperty('--whale-datum', '0');
+        return { el, leftX: r.left, rightX: r.right, centerY };
+      });
+      for (const w of whaleRevealWords) {
+        w.el.style.opacity = '0';
+      }
+      animation.whaleRevealWords = whaleRevealWords;
+      animation.whaleRevealRows = whaleRevealRows;
+    } else {
+      // Sample typography, lines & Globe geometry ONCE while departing chapter sits cleanly at rest.
+      lastVeilFragments = cipher.begin({
+        fromEl: from.el,
+        fromKind: from.kind,
+        toEl: to.el,
+        toKind: to.kind,
+        dir,
+        duration,
+        toLandingOffset: landingOffset,
+        landingAtBottom,
+        preset
+      });
+    }
+
     const tilt = -dir * Math.min(height * 0.125, width * 0.135) * preset.waveTiltScale;
     const waveAmp = Math.min(height * 0.050, 50) * preset.waveAmpScale;
     const phaseBase = dir > 0 ? 0.35 : 2.15;
@@ -609,6 +678,7 @@ export function mountMagneticCV() {
     } else {
       to.el.removeAttribute('data-cv-muted');
       to.el.dataset.cvArrive = '';
+      if (isWhalePassage) to.el.dataset.whaleReveal = '';
     }
 
     let prevTickTime = now;
@@ -641,88 +711,63 @@ export function mountMagneticCV() {
         if (scrollY !== expected) jump(expected);
 
         const outT = Math.min(1, p / 0.16) * 0.45;
-        const inT = p > 0.84 ? 0.56 + ((p - 0.84) / 0.16) * 0.44 : 0;
         passage.depthSurge = p < 0.16 ? dir * depthPassagePhase(outT) * 0.45 : 0;
         (window as { __magneticDepthSurge?: number }).__magneticDepthSurge = passage.depthSurge;
 
-        const outS = p >= 0.16 ? 1 : outSweepPhase(outT);
-        const outEdge = height * (-0.05 + 1.24 * outS);
-        const outPhase = phaseBase + outT * 2.8;
-        if (outS >= 1) {
+        // Departing #introduction fades smoothly into the deep water with zero text-deciphering animation.
+        const outFade = 1 - smoothRange(p, 0.00, 0.16);
+        if (outFade <= 0.001) {
+          from.el.style.opacity = '0';
           from.el.style.translate = `0 ${expected - startY}px`;
           from.el.style.clipPath = 'inset(50%)';
-        } else if (outS <= 0) {
-          from.el.style.translate = `0 ${expected - startY}px`;
+        } else {
+          from.el.style.opacity = outFade.toFixed(3);
+          from.el.style.translate = `0 ${(expected - startY - (1 - outFade) * 16).toFixed(1)}px`;
           from.el.style.removeProperty('clip-path');
-        } else {
-          clipChapter(from, startY, expected, outEdge, tilt, waveAmp, outPhase, false);
         }
 
-        const inS = p <= 0.84 ? 0 : inSweepPhase(inT);
-        const inEdge = height * (-0.14 + 1.42 * inS);
-        const inPhase = phaseBase + inT * 2.8;
-        if (inS <= 0) {
-          to.el.style.translate = `0 ${expected - endY}px`;
-          if (p >= 0.76) {
-            // Pre-warm #experience compositor layers at opacity:0 during late open water so p ≈ 0.86 reveals without a paint stall.
-            to.el.style.opacity = '0';
-            to.el.style.removeProperty('clip-path');
-          } else {
-            to.el.style.clipPath = 'inset(50%)';
-          }
+        // Arriving #experience stays pinned to its resting viewport frame while the swimming whales
+        // reveal its words and datum hairlines progressively in their wake.
+        to.el.style.translate = `0 ${expected - endY}px`;
+        to.el.style.removeProperty('clip-path');
+        to.el.style.removeProperty('opacity');
+        if (p <= 0.16) {
+          to.el.style.visibility = 'hidden';
           passage.edge = -height * 0.25;
-        } else if (inS >= 1) {
-          to.el.style.removeProperty('opacity');
-          to.el.style.translate = `0 ${expected - endY}px`;
-          to.el.style.removeProperty('clip-path');
+        } else {
+          to.el.style.removeProperty('visibility');
+          const reveal = samplePassageReveal(p, width, height);
+          if (whaleRevealWords) {
+            for (const w of whaleRevealWords) {
+              const r = wordPassageReveal(w.x, w.blockY, reveal);
+              w.el.style.opacity = r.toFixed(3);
+              if (r >= 0.999) {
+                w.el.style.removeProperty('transform');
+              } else {
+                const dirSign = w.blockY < reveal.splitY ? -1 : 1;
+                const dx = (1 - r) * dirSign * 12;
+                const dy = (1 - r) * 4;
+                w.el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+              }
+            }
+          }
+          if (whaleRevealRows) {
+            for (const row of whaleRevealRows) {
+              const span = Math.max(1, row.rightX - row.leftX);
+              const upper = row.centerY < reveal.splitY;
+              const raw = upper
+                ? (reveal.upperFrontX - row.leftX) / span * reveal.upperPresence
+                : (row.rightX - reveal.lowerFrontX) / span * reveal.lowerPresence;
+              const datum = Math.max(Math.max(0, Math.min(1, raw)), reveal.settleFloor);
+              row.el.style.setProperty('--whale-datum', datum.toFixed(3));
+            }
+          }
           passage.edge = height * 1.35;
-        } else {
-          to.el.style.removeProperty('opacity');
-          clipChapter(to, endY, expected, inEdge, tilt * 0.86, waveAmp * 0.86, inPhase + 0.85, true);
-          passage.edge = inEdge;
         }
 
-        if (p < 0.165) {
-          cipher.render({
-            t: outT,
-            dir: 1,
-            outS,
-            outEdge,
-            inS: 0,
-            inEdge: -height * 0.25,
-            tilt,
-            amp: waveAmp,
-            phase: outPhase,
-            fromIsGlobe: false,
-            toIsGlobe: false
-          });
-        } else if (p > 0.835) {
-          cipher.render({
-            t: inT,
-            dir: 1,
-            outS: 1,
-            outEdge: height * 1.2,
-            inS,
-            inEdge,
-            tilt,
-            amp: waveAmp,
-            phase: inPhase,
-            fromIsGlobe: false,
-            toIsGlobe: false
-          });
-        } else {
-          cipher.clearOverlay();
-        }
-
-        if (p > 0.84) {
-          passage.progress = inT;
-          passage.titleProgress = titleArrivePhase(inT);
-          passage.bodyProgress = copyArrivePhase(inT);
-        } else {
-          passage.progress = 0;
-          passage.titleProgress = 0;
-          passage.bodyProgress = 0;
-        }
+        passage.progress = p;
+        passage.titleProgress = p;
+        passage.bodyProgress = p;
 
         if (st.done) {
           if (st.landedStep === 0) {

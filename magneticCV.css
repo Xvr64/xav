@@ -99,6 +99,17 @@
     animation: cv-cipher-datum-draw var(--cv-datum-dur, 310ms) cubic-bezier(0.16, 1, 0.28, 1) var(--cv-datum-delay, 780ms) both;
   }
 
+  /* During the Whale Passage, Experience datum hairlines unfurl directly in the swimming whales' wake */
+  .terminal-portfolio.magnetic-cv [data-whale-reveal] .exp-entry::before {
+    animation: none;
+    transform-origin: right center;
+    transform: scaleX(var(--whale-datum, 0));
+    opacity: var(--whale-datum, 0);
+  }
+  .terminal-portfolio.magnetic-cv [data-whale-reveal] .exp-entry[data-whale-upper]::before {
+    transform-origin: left center;
+  }
+
   @keyframes cv-cipher-datum-draw {
     0% {
       transform: scaleX(0);
