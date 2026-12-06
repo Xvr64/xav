@@ -253,7 +253,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       const sonarInk = `rgb(${Math.round(47 + 123 * deep)}, ${Math.round(72 + 152 * deep)}, ${Math.round(88 + 126 * deep)})`;
       const lines = pings.length ? readingZones.read() : [];
       const ctx = underCtx;
-      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.font = '500 12px "IBM Plex Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = sonarInk;
@@ -293,7 +293,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       const echoCtx = overCtx ?? underCtx;
       if (ambientWhalesLive.presence > 0.1) {
         const bodyLen = Math.min(w, h) * 0.51;
-        echoCtx.font = '500 12px "JetBrains Mono", monospace';
+        echoCtx.font = '500 12px "IBM Plex Mono", monospace';
         echoCtx.textAlign = 'center';
         echoCtx.textBaseline = 'middle';
         echoCtx.fillStyle = sonarInk;

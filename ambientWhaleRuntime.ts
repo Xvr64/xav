@@ -9,6 +9,7 @@ import type { V3 } from './whale3dAnatomy';
 import { globeScrollGeometry, inkMixFromAbyss } from './abyssPalette';
 import { waterShade } from './terminalMotion';
 import { creation, arrivalOffset, easeRange, WHALES_ARRIVE_AT, CAMERA_SETTLE_AT, WHALE_FADE_SPAN } from './creationTimeline';
+import { arrival } from './journeyEntry';
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** A finite number, or the fallback: one bad frame (a zero-height viewport) must never poison eased state. */
@@ -316,17 +317,18 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     raf = 0;
     if (disposed || document.hidden || ascii.lost) return;
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-    // Gone while the Globe's stage is pinned: nothing to swim or draw until they are due back
+    // Gone while the Globe's stage is pinned or while Arrival / pre-waterline intro owns the screen
     const hiddenByJourney = !reduced() && whaleDirection.presence < 0.002;
+    const hiddenByIntro = arrival.open || (creation.active && creation.time < 76 && whalesWarm);
     const consumed = memoryWater.consumed >= 8 && !memoryWater.transferring && !(whalePassage.active && whalePassage.progress > 0.06);
-    const running = !reduced() && !hiddenByJourney && !consumed && debugTime === null;
+    const running = !reduced() && !hiddenByJourney && !hiddenByIntro && !consumed && debugTime === null;
     if (running) { seconds += dt; advanceTravel(dt); } else lastScroll = scrollY;
     // Scroll dirties the reading veil at display refresh rate. Sample it with the
     // next swim frame; during Wave 1 whale-to-ASCII flight, draw at full display cadence.
     const draw = running ? (memoryWater.transferring || now - lastDraw >= 1000 / 30 - 0.8) : dirty;
     if (draw) {
       const start = performance.now();
-      if (hiddenByJourney || consumed) {
+      if (hiddenByJourney || hiddenByIntro || consumed) {
         ascii.clear(); ambientWhalesLive.presence = 0;
       } else drawAmbient(dt);
       // From the Globe on, the Profile is next: its memory current's program starts linking now,
@@ -350,6 +352,8 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   whaleStage.refresh = schedule;
   memoryWater.refresh = schedule;
   const unsubPassage = onWhalePassageRefresh(schedule);
+  arrival.listeners.add(schedule);
+  creation.listeners.add(schedule);
   const ro = new ResizeObserver(schedule); ro.observe(document.body);
   document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); schedule(); } });
   if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
@@ -396,6 +400,8 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     if (whaleStage.refresh === schedule) whaleStage.refresh = null;
     if (memoryWater.refresh === schedule) memoryWater.refresh = null;
     unsubPassage();
+    arrival.listeners.delete(schedule);
+    creation.listeners.delete(schedule);
     ascii.dispose(); canvas.remove();
     ambientWhalesLive.presence = 0;
     if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) { delete (window as unknown as Record<string, unknown>).__ambientWhales; }

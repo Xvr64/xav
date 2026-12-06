@@ -1,6 +1,7 @@
 import { buildAtlas, link, type Atlas } from './GradientASCII';
 import { globeScrollGeometry } from './abyssPalette';
 import { OCEAN_HANDOFF_AT, creation, advanceCreation, creationLookahead, finishCreation } from './creationTimeline';
+import { arrival } from './journeyEntry';
 import type { CreationRenderer } from './creationRenderer';
 import { tickHandoff } from './journeyHandoff';
 import {
@@ -1103,7 +1104,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
 
   const frame = (now: number) => {
     raf = 0;
-    if (disposed || document.hidden) return;
+    if (disposed || document.hidden || arrival.open) return;
     // Allocate and draw in one RAF task; no cleared backing buffer reaches a paint.
     // Keep the last frame intact while the diagnostic pause is active as well.
     if (resizePending && !qaPaused) applyResize();
@@ -1189,34 +1190,34 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   pageObserver.observe(document.body);
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', resize, { passive: true });
-  // QA hook, like __ambientWhales: draw a chosen moment now and read the frame back in the same
-  // task (the drawing buffer is not preserved), and report what the water is doing
-  (window as unknown as { __asciiOcean?: unknown }).__asciiOcean = {
-    render: (atTime?: number) => {
-      if (atTime !== undefined) time = atTime;
-      if (resizePending) applyResize();
-      measure();
-      const t0 = performance.now();
-      applyWaterColor(depthAtScroll(window.scrollY, geometry), depthAtDocument(window.scrollY + 0.8 * geometry.viewHeight, geometry), globeStageFillsScreen(window.scrollY, geometry));
-      draw(window.scrollY, window.scrollY + lead);
-      gl?.finish();
-      return { ms: performance.now() - t0, image: canvas.toDataURL('image/jpeg', 0.85) };
-    },
-    pause: (paused: boolean) => {
-      qaPaused = paused;
-    },
-    state: () => ({
-      time,
-      reduce,
-      glReady,
-      scroll: window.scrollY,
-      depth: depthAtScroll(window.scrollY, geometry),
-      geometry: { ...geometry },
-      canvas: [canvas.width, canvas.height],
-      cells: { ...cellGrid }
-    })
-  };
   if (DEV) {
+    // QA hook, like __ambientWhales: draw a chosen moment now and read the frame back in the same
+    // task (the drawing buffer is not preserved), and report what the water is doing
+    (window as unknown as { __asciiOcean?: unknown }).__asciiOcean = {
+      render: (atTime?: number) => {
+        if (atTime !== undefined) time = atTime;
+        if (resizePending) applyResize();
+        measure();
+        const t0 = performance.now();
+        applyWaterColor(depthAtScroll(window.scrollY, geometry), depthAtDocument(window.scrollY + 0.8 * geometry.viewHeight, geometry), globeStageFillsScreen(window.scrollY, geometry));
+        draw(window.scrollY, window.scrollY + lead);
+        gl?.finish();
+        return { ms: performance.now() - t0, image: canvas.toDataURL('image/jpeg', 0.85) };
+      },
+      pause: (paused: boolean) => {
+        qaPaused = paused;
+      },
+      state: () => ({
+        time,
+        reduce,
+        glReady,
+        scroll: window.scrollY,
+        depth: depthAtScroll(window.scrollY, geometry),
+        geometry: { ...geometry },
+        canvas: [canvas.width, canvas.height],
+        cells: { ...cellGrid }
+      })
+    };
     // Development only: judge each behaviour of the living ocean on its own
     Object.assign((window as unknown as { __asciiOcean: object }).__asciiOcean, {
       effects: () => ({ ...fx }),
@@ -1254,6 +1255,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   }
   document.addEventListener('visibilitychange', onVisibility);
   motionQuery.addEventListener('change', onMotion);
+  arrival.listeners.add(schedule);
   const unsubPassage = onWhalePassageRefresh?.(schedule);
   const onSpinesReady = () => {
     if (reduce) {
@@ -1276,6 +1278,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
       motionQuery.removeEventListener('change', onMotion);
+      arrival.listeners.delete(schedule);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       opening?.destroy();
       if (gl) {

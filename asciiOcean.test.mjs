@@ -57,6 +57,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     './abyssPalette': { globeScrollGeometry: { start: 2500, travel: 4000 } },
     './creationTimeline': { creation: { active: false, time: 0 }, OCEAN_HANDOFF_AT: 100,
       advanceCreation() {}, creationLookahead: () => 0, finishCreation() {} },
+    './journeyEntry': { arrival: { open: false, listeners: new Set() } },
     './journeyHandoff': { tickHandoff: () => false },
     './oceanWorld': { ...oceanWorld, applyWaterColor() {} },
     './oceanDirection': { ambientWhalesLive: whales },

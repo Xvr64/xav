@@ -142,6 +142,9 @@ export function transitionPresetFor(fromId: string, toId: string, dir: GestureDi
   const reverse = `${toId}->${fromId}`;
   const map: Record<string, TransitionPresetId> = {
     'introduction->experience': 'editorial-command',
+    'experience->work': 'hierarchy-shift',
+    'work->education': 'hierarchy-shift',
+    'work->skills': 'rhythmic-index',
     'experience->education': 'hierarchy-shift',
     'education->skills': 'rhythmic-index',
     'skills->languages': 'delicate-swell',

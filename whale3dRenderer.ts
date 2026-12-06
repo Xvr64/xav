@@ -110,7 +110,7 @@ export interface GlyphAtlas {
 }
 
 /** Draw every glyph white on transparent at the exact device cell size, and measure its ink. */
-export function buildGlyphAtlas(tileW: number, tileH: number, font = '"JetBrains Mono", monospace'): GlyphAtlas {
+export function buildGlyphAtlas(tileW: number, tileH: number, font = '"IBM Plex Mono", monospace'): GlyphAtlas {
   const rows = Math.ceil(ATLAS_CHARS.length / ATLAS_COLS);
   const canvas = document.createElement('canvas');
   canvas.width = tileW * ATLAS_COLS;

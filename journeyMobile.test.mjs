@@ -100,6 +100,7 @@ function globe({ staleReads = false, coarse = true, ascii = false } = {}) {
     react: { ...react, default: react },
     './portfolioExperiments': { portfolioExperiments: { asciiGlobe: ascii } },
     './glyphcssGlobe': { loadLandDots: () => new Promise(() => {}) },
+    './navigateSection': { navigateToSection() {} },
     './lanternCursor': { setLanternDepth() {} },
     './oceanDirection': { setGlobeZone(rects) { zones.push(rects); } },
     './globeDiagnostics': { mountGlobeDiagnostics: () => ({

@@ -14,7 +14,7 @@ const out = 'artifacts/ascii-pass';
 fs.mkdirSync(out, { recursive: true });
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async url => {
-  if (!String(url).startsWith('/data/geo-tiles/')) throw Error('Only bundled terrain is used');
+  if (!String(url).startsWith('/data/land-dots.bin') && !String(url).startsWith('/data/geo-tiles/')) throw Error('Only bundled terrain is used');
   const bytes = fs.readFileSync(path.join('public', url));
   return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
 };

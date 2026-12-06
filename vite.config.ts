@@ -5,7 +5,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         portfolio: "index.html",
-        liquidGlass: "liquid-glass.html",
       },
     },
   },

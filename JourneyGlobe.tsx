@@ -17,6 +17,7 @@ import { abyssFromProgress, globeScrollGeometry, globeScrollProgress, lerpN } fr
 import { setGlobeZone } from './oceanDirection';
 import { CINEMATIC_SPEED, mountCinematicScroll, type CinematicStops } from './cinematicScroll';
 import { mountGlobeDiagnostics } from './globeDiagnostics';
+import { navigateToSection } from './navigateSection';
 
 const PlainText = ({ text }: { text: string }) => <>{text}</>;
 
@@ -155,11 +156,11 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
     const inactiveLabelWidths = new Float32Array(locations.length);
     const measureCityLabels = () => {
       ctx.save();
-      ctx.font = '14px "JetBrains Mono", monospace';
+      ctx.font = '14px "IBM Plex Mono", monospace';
       for (let i = 0; i < locations.length; i++) {
         activeLabelWidths[i] = ctx.measureText(locations[i].city.toUpperCase()).width;
       }
-      ctx.font = '11.5px "JetBrains Mono", monospace';
+      ctx.font = '11.5px "IBM Plex Mono", monospace';
       for (let i = 0; i < locations.length; i++) {
         inactiveLabelWidths[i] = ctx.measureText(locations[i].city).width;
       }
@@ -534,7 +535,7 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         // Label (reached cities only), with collision avoidance — active wins
         if (rv < 0.5) continue;
         const off = JOURNEY_LABEL_OFFSETS[locations[k].id] || { dx: 13, dy: -11, align: 'left' as CanvasTextAlign };
-        ctx.font = isActive ? '14px "JetBrains Mono", monospace' : '11.5px "JetBrains Mono", monospace';
+        ctx.font = isActive ? '14px "IBM Plex Mono", monospace' : '11.5px "IBM Plex Mono", monospace';
         const label = isActive ? locations[k].city.toUpperCase() : locations[k].city;
         const tw = isActive ? activeLabelWidths[k] : inactiveLabelWidths[k];
         let align: CanvasTextAlign = off.align;
@@ -878,6 +879,13 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         })}
       </div>
 
+      <button
+        type="button"
+        className="globe-skip-btn meta hit-44"
+        onClick={() => navigateToSection('introduction')}
+      >
+        Skip journey <span aria-hidden="true">↓</span>
+      </button>
     </div>
   );
 });

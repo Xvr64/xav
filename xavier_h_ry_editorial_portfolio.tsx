@@ -11,6 +11,8 @@ import { JourneyGlobe } from './JourneyGlobe';
 import { AsciiWhaleBackground } from './AsciiWhaleBackground';
 import { AsciiOceanField } from './AsciiOceanField';
 import { CreationIntro } from './CreationIntro';
+import { CommandConsole } from './CommandConsole';
+import { navigateToSection } from './navigateSection';
 import {
   WhalesAroundGlobe,
   HeroCurrentLayer,
@@ -154,7 +156,10 @@ export default function App() {
   useEffect(() => mountLanternCursor(), []);
 
   const [cvModalOpen, setCvModalOpen] = useState<boolean>(false);
+  const [consoleOpen, setConsoleOpen] = useState<boolean>(false);
+  const [expandedExp, setExpandedExp] = useState<Record<string, boolean>>({});
   const [copiedEmail, setCopiedEmail] = useState<boolean>(false);
+  const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
   const [downloadToast, setDownloadToast] = useState<boolean>(false);
 
   useEffect(() => {
@@ -162,14 +167,7 @@ export default function App() {
   }, []);
 
   const scrollToSection = useCallback((id: string) => {
-    if (id === 'home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    navigateToSection(id);
   }, []);
 
   const handleExploreDossier = useCallback(() => {
@@ -236,6 +234,29 @@ export default function App() {
     }
   }, []);
 
+  const handleCopyPhone = useCallback(() => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(CV_DATA.phone).catch(() => undefined);
+      setCopiedPhone(true);
+      setTimeout(() => setCopiedPhone(false), 2500);
+    }
+  }, []);
+
+  const handlePreviewCv = useCallback(() => {
+    const isMobilePdf =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(hover: none) and (pointer: coarse)').matches || window.innerWidth < 768);
+    if (isMobilePdf) {
+      window.open(ORIGINAL_CV_PDF_URL, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setCvModalOpen(true);
+  }, []);
+
+  const toggleExpDetails = useCallback((id: string) => {
+    setExpandedExp((prev) => ({ ...prev, [id]: !prev[id] }));
+  }, []);
+
   return (
     <div className={`terminal-portfolio ${magneticCV ? 'magnetic-cv' : ''} min-h-screen w-full max-w-full bg-[var(--ocean-background)] text-[#171717] antialiased selection:bg-neutral-700 selection:text-[#EDEDED]`}>
       <style>{GLOBAL_PORTFOLIO_CSS}</style>
@@ -247,6 +268,7 @@ export default function App() {
       <HeroCurrentLayer />
       <WhaleStretch sectionId="introduction" lanes={LANES_INTRO} narrowLanes={LANES_INTRO_NARROW} />
       <WhaleStretch sectionId="experience" lanes={LANES_EXPERIENCE} narrowLanes={LANES_EXPERIENCE_NARROW} />
+      <WhaleStretch sectionId="work" lanes={LANES_SKILLS} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="skills" lanes={LANES_SKILLS} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="education" lanes={LANES_EDUCATION} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="languages" lanes={LANES_LANGUAGES} narrowLanes={LANES_DEEP_NARROW} />
@@ -254,7 +276,7 @@ export default function App() {
       <WhaleStretch sectionId="contact" lanes={LANES_CONTACT} narrowLanes={LANES_DEEP_NARROW} />
       <WhalesAroundGlobe />
       <AsciiWhaleBackground mode="ambient" />
-      <SectionIndex cvUrl={ORIGINAL_CV_PDF_URL} />
+      <SectionIndex cvUrl={ORIGINAL_CV_PDF_URL} onOpenConsole={() => setConsoleOpen(true)} />
       <DepthGauge />
 
       {downloadToast && (
@@ -265,7 +287,13 @@ export default function App() {
       )}
       {/* One polite live region announces what the copy and download controls just did */}
       <p className="sr-only" role="status" aria-live="polite">
-        {copiedEmail ? 'Email address copied to clipboard.' : downloadToast ? `Downloading ${ORIGINAL_CV_FILENAME}.` : ''}
+        {copiedEmail
+          ? 'Email address copied to clipboard.'
+          : copiedPhone
+            ? 'Phone number copied to clipboard.'
+            : downloadToast
+              ? `Downloading ${ORIGINAL_CV_FILENAME}.`
+              : ''}
       </p>
 
       <main className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-8 ocean-legible overflow-x-clip">
@@ -306,31 +334,101 @@ export default function App() {
             </RevealBlock>
 
             <div className="entry-list entry-list--wide station-list">
-              {CV_DATA.experiences.map((exp, idx) => (
-                <RevealBlock key={exp.id} delayMs={idx * 100}>
-                  <article className="exp-entry station ed-grid relative">
-                    <p className="exp-when meta">
-                      <BioWords text={exp.date} />
+              {CV_DATA.experiences.map((exp, idx) => {
+                const isOpen = !!expandedExp[exp.id];
+                return (
+                  <RevealBlock key={exp.id} delayMs={idx * 100}>
+                    <article className="exp-entry station ed-grid relative">
+                      <p className="exp-when meta">
+                        <BioWords text={exp.date} />
+                      </p>
+                      <div className="exp-who">
+                        <h3 className="exp-company entry-title">
+                          <BioWords text={toTitleCase(exp.company)} />
+                        </h3>
+                        <p className="exp-role">
+                          <BioWords text={exp.role} />
+                        </p>
+                        {exp.verbatimPoints.length > 0 && (
+                          <button
+                            type="button"
+                            className="exp-toggle text-control text-control--bare"
+                            aria-expanded={isOpen}
+                            aria-controls={`exp-details-${exp.id}`}
+                            data-ascii-preserve
+                            onClick={() => toggleExpDetails(exp.id)}
+                          >
+                            {isOpen ? 'close −' : 'details +'}
+                          </button>
+                        )}
+                      </div>
+                      {/* What the internship covered, as three plain entries on the annotation line.
+                          The CV's full wording stays in cvData (verbatimPoints) and is revealed on demand. */}
+                      {exp.domainTag && (
+                        <ul className="exp-scope" aria-label="Scope">
+                          {exp.domainTag.split(/\s+\/\s+/).map((tag) => (
+                            <li key={tag} className="item">
+                              <BioWords text={tag} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {isOpen && exp.verbatimPoints.length > 0 && (
+                        <ul id={`exp-details-${exp.id}`} className="exp-details" data-ascii-preserve>
+                          {exp.verbatimPoints.map((pt, pIdx) => (
+                            <li key={pIdx} className="body-copy text-[#2B353B]">
+                              {pt}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  </RevealBlock>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* SECTION 04: SELECTED WORK (Compact Creative & AI-Built Dossiers) */}
+          <section id="work" data-editorial-section className="relative">
+            <RevealBlock variant="section">
+              <FloatingSectionHeader layout="indented" title="Selected work" />
+            </RevealBlock>
+
+            <div className="work-list">
+              {CV_DATA.work.map((item, idx) => (
+                <RevealBlock key={item.id} delayMs={idx * 90}>
+                  <article className="work-entry ed-grid relative">
+                    <p className="work-when meta">
+                      <BioWords text={item.date} />
                     </p>
-                    <div className="exp-who">
-                      <h3 className="exp-company entry-title">
-                        <BioWords text={toTitleCase(exp.company)} />
-                      </h3>
-                      <p className="exp-role">
-                        <BioWords text={exp.role} />
+                    <div className="work-body">
+                      <div className="work-head">
+                        <h3 className="entry-title">
+                          <BioWords text={item.title} />
+                        </h3>
+                        {item.url && (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="work-link"
+                          >
+                            <BioWords text={item.urlLabel ?? item.url} /> <span aria-hidden="true" data-ascii-preserve>↗</span>
+                          </a>
+                        )}
+                      </div>
+                      <p className="work-summary body-copy">
+                        <BioWords text={item.summary} />
                       </p>
                     </div>
-                    {/* What the internship covered, as three plain entries on the annotation line.
-                        The CV's full wording stays in cvData (verbatimPoints) and in the PDF. */}
-                    {exp.domainTag && (
-                      <ul className="exp-scope" aria-label="Scope">
-                        {exp.domainTag.split(/\s+\/\s+/).map((tag) => (
-                          <li key={tag} className="item">
-                            <BioWords text={tag} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <ul className="work-tools" aria-label="Tools">
+                      {item.tools.map((tool) => (
+                        <li key={tool} className="meta">
+                          <BioWords text={tool} />
+                        </li>
+                      ))}
+                    </ul>
                   </article>
                 </RevealBlock>
               ))}
@@ -432,7 +530,7 @@ export default function App() {
                   <BioWords text="English · PDF" />
                 </p>
                 <div className="contact-actions">
-                  <button type="button" onClick={() => setCvModalOpen(true)} className="text-control text-control--bare" aria-haspopup="dialog">
+                  <button type="button" onClick={handlePreviewCv} className="text-control text-control--bare" aria-haspopup="dialog">
                     <AsciiText text="preview" />
                   </button>
                   <button type="button" onClick={handleDownloadOriginalCv} className="text-control text-control--bare">
@@ -445,6 +543,14 @@ export default function App() {
                   <li className="item">
                     <a href={CV_DATA.linkedin} target="_blank" rel="noopener noreferrer"><AsciiText text="LinkedIn" /></a>
                   </li>
+                  <li className="item">
+                    <a href={CV_DATA.phoneHref}><AsciiText text={CV_DATA.phone} /></a>
+                  </li>
+                  <li>
+                    <button type="button" onClick={handleCopyPhone} className="text-control text-control--bare">
+                      <AsciiText text={copiedPhone ? 'copied phone' : 'copy phone'} />
+                    </button>
+                  </li>
                 </ul>
                 <p className="meta contact-sign">
                   <AsciiText text={`© ${new Date().getFullYear()} ${toTitleCase(CV_DATA.name)}`} />
@@ -454,6 +560,15 @@ export default function App() {
           </section>
         </div>
       </main>
+
+      <CommandConsole
+        open={consoleOpen}
+        onOpen={() => setConsoleOpen(true)}
+        onClose={() => setConsoleOpen(false)}
+        onDownloadCv={handleDownloadOriginalCv}
+        onCopyEmail={handleCopyEmail}
+        onCopyPhone={handleCopyPhone}
+      />
 
       {/* CV Modal Preview — Embeds the exact original Engl CV Xavier Hery.pdf */}
       {cvModalOpen && (

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { publishFixedCopy } from './oceanDirection';
 import { gaugePosition } from './gaugePosition';
 import { magneticCV } from './magneticCVState';
+import { navigateToSection } from './navigateSection';
 import { CV_SECTIONS } from './sections';
 
 // ============================================================================
@@ -18,8 +19,8 @@ import { CV_SECTIONS } from './sections';
 // To remove it: delete <DepthGauge /> from the page and the "Depth gauge" block in terminal.css.
 
 /** The gauge's stations are the CV's chapters (sections.ts), one tick each. */
-const [profile, experience, skills, education, ...closing] = CV_SECTIONS;
-export const GAUGE_SECTIONS = magneticCV ? [profile, experience, education, skills, ...closing] : CV_SECTIONS;
+const [profile, experience, work, skills, education, ...closing] = CV_SECTIONS;
+export const GAUGE_SECTIONS = magneticCV ? [profile, experience, work, education, skills, ...closing] : CV_SECTIONS;
 
 /** Distance between two ticks (px); terminal.css reads it as --gauge-step. */
 export const GAUGE_STEP = 30;
@@ -98,13 +99,7 @@ export const DepthGauge: React.FC = () => {
 
   const goTo = (id: string) => (event: React.MouseEvent) => {
     event.preventDefault();
-    const el = document.getElementById(id);
-    if (!el) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-    // The section is the landing point for the keyboard and for screen readers
-    el.setAttribute('tabindex', '-1');
-    el.focus({ preventScroll: true });
+    navigateToSection(id);
   };
 
   return (
@@ -118,12 +113,12 @@ export const DepthGauge: React.FC = () => {
       onPointerLeave={() => setApproached(false)}
       onFocus={() => setApproached(true)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setApproached(false); }}
-      style={{ '--gauge-step': `${GAUGE_STEP}px` } as React.CSSProperties}
+      style={{ '--gauge-step': `${GAUGE_STEP}px`, '--gauge-count': GAUGE_SECTIONS.length } as React.CSSProperties}
     >
       <ol>
         {GAUGE_SECTIONS.map((section, i) => (
           <li key={section.id}>
-            <a href={`#${section.id}`} onClick={magneticCV ? undefined : goTo(section.id)} aria-current={active === i ? 'location' : undefined}>
+            <a href={`#${section.id}`} onClick={goTo(section.id)} aria-current={active === i ? 'location' : undefined}>
               <span className="depth-gauge-label">{section.label}</span>
               <span className="depth-gauge-tick" aria-hidden="true" />
             </a>

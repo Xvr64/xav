@@ -279,8 +279,71 @@ body {
 }
 .cover-foot p { margin: 0; }
 .cover-foot p span { padding: 0 0.6em; opacity: 0.55; }
-.cover-foot a { padding-block: 4px; white-space: nowrap; }
-.cover-foot a span { margin-left: 0.45em; }
+/* Minimal centered Scroll cue on the cover */
+.hero-scroll-cue {
+  position: absolute;
+  bottom: max(28px, env(safe-area-inset-bottom, 22px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  user-select: none;
+}
+.hero-scroll-cue-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: var(--tracking-mono);
+  color: var(--ink-52595E, #52595E);
+  opacity: 0.85;
+  line-height: 1;
+}
+.hero-scroll-cue-line {
+  position: relative;
+  width: 1px;
+  height: 26px;
+  background: var(--rule-20, rgba(23, 23, 23, 0.2));
+  overflow: hidden;
+}
+.hero-scroll-cue-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ink-171717, #171717);
+  transform: scaleY(0);
+  transform-origin: top;
+  animation: creation-scroll-stretch-down 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-scroll-cue-line::after {
+    animation: none;
+    transform: scaleY(0.65);
+    opacity: 0.6;
+  }
+}
+
+.cover-foot a,
+.cover-foot-action {
+  padding-block: 4px;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
+  transition: text-decoration-color 160ms;
+}
+.cover-foot a:hover,
+.cover-foot-action:hover { text-decoration-color: currentColor; }
+.cover-foot a span,
+.cover-foot-action span { margin-left: 0.45em; }
 @media (prefers-reduced-motion: no-preference) {
   .hero-runway { height: 300svh; }
   /* The name resolved on the cover carries the page's heading visually */
@@ -466,11 +529,14 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .skill-row,
+    .work-entry,
     .edu-entry--school,
     .contact-foot { position: relative; view-timeline-name: --row-datum; }
     .skill-row,
+    .work-entry,
     .contact-foot { border-top-color: transparent; }
     .skill-row::before,
+    .work-entry::before,
     .contact-foot::before {
       content: '';
       position: absolute;
@@ -481,6 +547,7 @@ body {
       background: var(--rule-15, rgba(23, 23, 23, 0.15));
     }
     .skill-row::before,
+    .work-entry::before,
     .edu-entry--school::before,
     .contact-foot::before {
       transform-origin: left center;
@@ -517,6 +584,50 @@ body {
   letter-spacing: var(--tracking-mono);
 }
 #experience .exp-entry .exp-scope li.item { line-height: var(--leading-h3); letter-spacing: var(--tracking-h3); }
+.exp-toggle {
+  margin-top: var(--space-s);
+  color: var(--ink-52595E, #52595E);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: var(--tracking-mono);
+}
+.exp-toggle:hover { color: var(--ink-171717, #171717); }
+.exp-details {
+  grid-column: b / span 7;
+  margin-top: var(--space-s);
+  padding-left: var(--space-m);
+  border-left: 1px solid var(--rule-20, rgba(23, 23, 23, 0.2));
+}
+.exp-details li + li { margin-top: var(--space-xs); }
+
+/* ---------------------------------------------------------------------------
+   04 · Selected Work — compact creative & AI-built dossiers
+   --------------------------------------------------------------------------- */
+.work-list { padding-top: var(--space-s); }
+.work-entry {
+  position: relative;
+  border-top: 1px solid var(--rule-15, rgba(23, 23, 23, 0.15));
+  padding-block: var(--space-l);
+  row-gap: var(--space-s);
+  align-items: baseline;
+}
+.work-entry:last-child { border-bottom: 1px solid var(--rule-15, rgba(23, 23, 23, 0.15)); }
+.work-entry .work-when { grid-column: a / span 2; margin: 0; }
+.work-entry .work-body { grid-column: b / span 6; }
+.work-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-s); }
+.work-link {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  letter-spacing: var(--tracking-mono);
+  color: var(--ink-52595E, #52595E);
+}
+.work-summary {
+  margin: var(--space-xs) 0 0;
+  color: var(--ink-2B353B, #2B353B);
+  max-width: 48ch;
+}
+.work-tools { grid-column: c / end; }
+.work-tools li + li { margin-top: var(--space-2xs); }
 
 /* ---------------------------------------------------------------------------
    05 · Skills — an index across the full measure: one ruled row per discipline, its label
@@ -741,6 +852,7 @@ body {
    --------------------------------------------------------------------------- */
 @media (max-width: 767px) {
   :root { --section-gap: 112px; }
+  .cover-imprint { max-width: calc(100% - 148px); }
   .cover-specialty { font-size: 11px; }
   .cover-foot { font-size: 12px; align-items: center; gap: 16px; }
   .cover-foot p { max-width: 23ch; }
@@ -886,6 +998,154 @@ body {
   .cover-foot, .cover-imprint { display: none; }
 }
 
+.desktop-console-trigger {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: var(--tracking-mono);
+  color: var(--ink-52595E, var(--ink-muted));
+  opacity: 0.82;
+  cursor: pointer;
+  transition: opacity 160ms ease, color 160ms ease;
+}
+.desktop-console-trigger:hover { opacity: 1; color: var(--ink-171717, #171717); }
+.desktop-console-trigger:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; }
+
+.globe-skip-btn {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom, 16px));
+  right: 0;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: var(--tracking-mono);
+  color: var(--ink-52595E, var(--ink-muted));
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
+  cursor: pointer;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+.globe-skip-btn:hover { color: var(--ink-171717, #171717); text-decoration-color: currentColor; }
+.globe-skip-btn:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
+
+/* Terminal Command Console (⌘K / Ctrl+K) */
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1800;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(56px, 12vh, 128px) 16px 24px;
+  background: rgba(1, 5, 14, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.cmd-dialog {
+  width: min(100%, 580px);
+  background: rgba(5, 12, 28, 0.94);
+  border: 1px solid rgba(150, 214, 204, 0.28);
+  color: #e8f0f4;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-mono);
+}
+.cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(232, 240, 244, 0.14);
+}
+.cmd-prompt {
+  color: #96d6cc;
+  font-size: 13px;
+  flex: none;
+}
+.cmd-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #f4f8fa;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  outline: none;
+}
+.cmd-input::placeholder { color: rgba(232, 240, 244, 0.45); }
+.cmd-esc {
+  border: 1px solid rgba(232, 240, 244, 0.2);
+  background: transparent;
+  color: rgba(232, 240, 244, 0.72);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.cmd-esc:hover { color: #ffffff; border-color: rgba(232, 240, 244, 0.45); }
+.cmd-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  max-height: min(56vh, 420px);
+  overflow-y: auto;
+}
+.cmd-empty {
+  padding: 18px 16px;
+  font-size: 12px;
+  color: rgba(232, 240, 244, 0.55);
+}
+.cmd-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 16px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item.is-active,
+.cmd-item:hover {
+  background: rgba(150, 214, 204, 0.1);
+  border-left-color: #96d6cc;
+}
+.cmd-item-group {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(150, 214, 204, 0.75);
+}
+.cmd-item-label { color: #f4f8fa; }
+.cmd-item-hint {
+  font-size: 11px;
+  color: rgba(232, 240, 244, 0.52);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------------------
    Depth gauge (DepthGauge.tsx) — the sounding line in the right margin: a hairline, one tick
    per section, a marker travelling with the reading line. Strokes only; the names show when it
@@ -898,7 +1158,7 @@ body {
   top: 50%;
   right: clamp(14px, calc(var(--page-margin) / 2 - 6px), 46px);
   z-index: 40;
-  margin-top: calc(var(--gauge-step) * -3.5);
+  margin-top: calc(var(--gauge-step) * var(--gauge-count, 8) * -0.5);
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.6s ease, visibility 0.6s;
@@ -912,7 +1172,7 @@ body {
   position: absolute;
   right: 0;
   top: calc(var(--gauge-step) / 2);
-  height: calc(var(--gauge-step) * 6);
+  height: calc(var(--gauge-step) * (var(--gauge-count, 8) - 1));
   width: 1px;
   background: var(--rule-20, rgba(23, 23, 23, 0.2));
 }
@@ -948,7 +1208,8 @@ body {
   opacity: 0.75;
   transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
 }
-/* Approached: the names come out, the current one in full ink */
+/* Approached: the names come out, the current one in full ink; current chapter stays quietly labelled */
+.depth-gauge a[aria-current='location'] .depth-gauge-label { opacity: 0.72; transform: none; }
 .depth-gauge:hover .depth-gauge-label,
 .depth-gauge:focus-within .depth-gauge-label,
 .depth-gauge[data-labels] .depth-gauge-label { opacity: 0.85; transform: none; }
@@ -999,11 +1260,9 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Lantern cursor (lanternCursor.ts). Only ever active on fine, hover-capable pointers after a
-   real mouse move; touch, pen and unsupported browsers never see it. The native cursor always
-   stays visible: the lantern only accompanies it.
+   Lantern cursor halo (lanternCursor.ts). Only ever active on fine, hover-capable pointers
+   after a real mouse move; touch, pen and unsupported browsers never see it.
    --------------------------------------------------------------------------- */
-.lantern,
 .lantern-light {
   position: fixed;
   inset: 0;
@@ -1012,17 +1271,11 @@ body {
   contain: strict;
   opacity: 0;
   transition: opacity 0.25s ease;
+  /* Between the ocean canvases (z 0–1) and the page content (z 10): it lights the water, never the type */
+  z-index: 5;
 }
-/* Above everything, the CV preview included */
-.lantern { z-index: 2147483000; }
-/* Between the ocean canvases (z 0–1) and the page content (z 10): it lights the water, never the type */
-.lantern-light { z-index: 5; }
-.lantern.is-shown,
 .lantern-light.is-shown { opacity: 1; }
 
-.lantern-ring,
-.lantern-core,
-.lantern-ripple,
 .lantern-halo {
   position: absolute;
   left: 0;
@@ -1031,35 +1284,6 @@ body {
   height: 0;
   will-change: transform;
 }
-.lantern-ring-shape,
-.lantern-ripple-shape {
-  position: absolute;
-  width: 26px;
-  height: 26px;
-  margin: -13px 0 0 -13px;
-  border-radius: 50%;
-  border: 1px solid var(--lantern-ring);
-}
-.lantern-ring-shape {
-  transition: transform 0.34s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.3s ease;
-}
-.lantern-ripple-shape { border-color: var(--lantern-ripple); }
-.lantern-core-shape {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 -3px;
-  border-radius: 50%;
-  background: var(--lantern-core);
-  box-shadow: 0 0 0 1px var(--lantern-edge), 0 0 9px 1px var(--lantern-bloom);
-  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-/* Over links and controls the ring opens like a lens around a smaller core */
-.lantern.is-hover .lantern-ring-shape { transform: scale(1.5); border-color: var(--lantern-ripple); }
-.lantern.is-hover .lantern-core-shape { transform: scale(0.7); }
-.lantern.is-down .lantern-ring-shape { transform: scale(0.88); }
-.lantern.is-hover.is-down .lantern-ring-shape { transform: scale(1.32); }
-.lantern.is-down .lantern-core-shape { transform: scale(0.6); }
 
 /* The lure's light: a soft seafoam diffusion, absent at the surface */
 .lantern-halo-glow {
@@ -1088,12 +1312,10 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .lantern-light.is-deep .lantern-halo-glow { animation: none; }
-  .lantern-ring-shape,
-  .lantern-core-shape,
   .lantern-halo-glow { transition: none; }
 }
 @media print {
-  .lantern, .lantern-light { display: none !important; }
+  .lantern-light { display: none !important; }
 }
 
 /* The Globe's caption: the city is the stretch's title (T2), set on line a; its index, country

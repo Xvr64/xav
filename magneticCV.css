@@ -60,7 +60,7 @@
 
   /* At rest in composed magnetic scenes, architectural datum hairlines sit complete and crisp;
      during arrival they unfurl left-to-right synchronized with their staggered row. */
-  .terminal-portfolio.magnetic-cv :is(.exp-entry, .skill-row, .edu-entry--school, .contact-foot)::before {
+  .terminal-portfolio.magnetic-cv :is(.exp-entry, .work-entry, .skill-row, .edu-entry--school, .contact-foot)::before {
     animation: none;
     transform: none;
   }
@@ -94,7 +94,7 @@
   }
 
   /* Synchronized left-to-right architectural hairline unfurl inside arriving rows */
-  .terminal-portfolio.magnetic-cv [data-cv-arrive] :is(.exp-entry, .skill-row, .edu-entry--school, .contact-foot)::before {
+  .terminal-portfolio.magnetic-cv [data-cv-arrive] :is(.exp-entry, .work-entry, .skill-row, .edu-entry--school, .contact-foot)::before {
     transform-origin: left center;
     animation: cv-cipher-datum-draw var(--cv-datum-dur, 310ms) cubic-bezier(0.16, 1, 0.28, 1) var(--cv-datum-delay, 780ms) both;
   }
@@ -124,7 +124,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .magnetic-cv :is([data-cv-depart], [data-cv-arrive]) [data-cv-role],
-  .magnetic-cv :is([data-cv-arrive]) :is(.exp-entry, .skill-row, .edu-entry--school, .contact-foot)::before,
+  .magnetic-cv :is([data-cv-arrive]) :is(.exp-entry, .work-entry, .skill-row, .edu-entry--school, .contact-foot)::before,
   .magnetic-cv :is([data-globe-depart], [data-globe-arrive]) > div > canvas,
   .magnetic-cv :is([data-globe-depart], [data-globe-arrive]) .globe-caption > div {
     animation: none !important;

@@ -120,18 +120,11 @@ function start(reduced: MediaQueryList): () => void {
     return el;
   };
 
-  // Halo: under the content. The top-layer core/ring overlay is hidden so the native OS cursor leads.
+  // Halo: under the content. Native OS cursor always leads.
   const light = make('lantern-light', document.body);
   light.setAttribute('aria-hidden', 'true');
   const halo = make('lantern-halo', light);
   make('lantern-halo-glow', halo);
-  const cursor = make('lantern', document.body);
-  cursor.setAttribute('aria-hidden', 'true');
-  cursor.style.display = 'none';
-  const ring = make('lantern-ring', cursor);
-  make('lantern-ring-shape', ring);
-  const core = make('lantern-core', cursor);
-  make('lantern-core-shape', core);
 
   let look = lanternLook(pendingDepth);
   let depthKey = -1;
@@ -140,12 +133,6 @@ function start(reduced: MediaQueryList): () => void {
     if (key === depthKey) return;
     depthKey = key;
     look = lanternLook(key / 200);
-    const style = cursor.style;
-    style.setProperty('--lantern-core', rgba(look.core, look.coreAlpha));
-    style.setProperty('--lantern-edge', `rgba(255, 255, 255, ${look.edgeAlpha.toFixed(3)})`);
-    style.setProperty('--lantern-ring', rgba(look.ring, look.ringAlpha));
-    style.setProperty('--lantern-bloom', rgba(SEAFOAM, look.glow * 0.9));
-    style.setProperty('--lantern-ripple', rgba(look.ring, Math.min(0.7, look.ringAlpha + 0.2 + look.glow * 0.3)));
     light.style.setProperty('--lantern-glow', look.glow.toFixed(3));
     light.style.setProperty('--lantern-glow-scale', look.glowScale.toFixed(3));
     light.classList.toggle('is-deep', look.glow > 0.04);
@@ -155,8 +142,6 @@ function start(reduced: MediaQueryList): () => void {
 
   let px = 0;
   let py = 0;
-  let rx = 0;
-  let ry = 0;
   let hx = 0;
   let hy = 0;
   let shown = false;
@@ -171,19 +156,15 @@ function start(reduced: MediaQueryList): () => void {
     const dt = Math.min(64, last ? now - last : 16);
     last = now;
     if (reduced.matches) {
-      rx = hx = px;
-      ry = hy = py;
+      hx = px;
+      hy = py;
     } else {
-      const kr = 1 - Math.exp(-dt / look.ringLag);
       const kh = 1 - Math.exp(-dt / look.haloLag);
-      rx += (px - rx) * kr;
-      ry += (py - ry) * kr;
       hx += (px - hx) * kh;
       hy += (py - hy) * kh;
     }
-    place(ring, rx, ry);
     place(halo, hx, hy);
-    const settled = Math.abs(px - rx) + Math.abs(py - ry) + Math.abs(px - hx) + Math.abs(py - hy) < 0.2;
+    const settled = Math.abs(px - hx) + Math.abs(py - hy) < 0.2;
     frame = settled ? 0 : requestAnimationFrame(tick);
     if (settled) last = 0;
   };
@@ -194,7 +175,6 @@ function start(reduced: MediaQueryList): () => void {
   const show = (on: boolean) => {
     if (on === shown) return;
     shown = on;
-    cursor.classList.toggle('is-shown', on);
     light.classList.toggle('is-shown', on);
   };
 
@@ -204,9 +184,6 @@ function start(reduced: MediaQueryList): () => void {
       show(false);
       return;
     }
-    // Over the page's own scrollbar the native arrow is shown; never two cursors at once. While an
-    // embedded frame is open (the CV preview) the lantern steps aside: the browser does not tell
-    // the page when the pointer crosses into a frame, so it would freeze at the frame's edge.
     if (e.clientX >= root.clientWidth || e.clientY >= root.clientHeight || window.length > 0) {
       show(false);
       return;
@@ -214,12 +191,10 @@ function start(reduced: MediaQueryList): () => void {
     px = e.clientX;
     py = e.clientY;
     if (!shown) {
-      rx = hx = px;
-      ry = hy = py;
-      place(ring, rx, ry);
+      hx = px;
+      hy = py;
       place(halo, hx, hy);
     }
-    place(core, px, py);
     show(true);
     wake();
   };
@@ -227,36 +202,20 @@ function start(reduced: MediaQueryList): () => void {
   const onOver = (e: PointerEvent) => {
     const target = e.target instanceof Element ? e.target.closest(INTERACTIVE) : null;
     const on = !!target && !(target as HTMLButtonElement).disabled;
-    cursor.classList.toggle('is-hover', on);
     light.classList.toggle('is-hover', on);
   };
 
   const onDown = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
-    cursor.classList.add('is-down');
-    if (reduced.matches) return;
-    // A small sonar pulse from the core: a hairline ring that widens and fades
-    const ripple = make('lantern-ripple', cursor);
-    place(ripple, e.clientX, e.clientY);
-    const shape = make('lantern-ripple-shape', ripple);
-    const animation = shape.animate(
-      [
-        { transform: 'scale(0.35)', opacity: 1 },
-        { transform: 'scale(2.3)', opacity: 0 }
-      ],
-      { duration: 620, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }
-    );
-    animation.onfinish = animation.oncancel = () => ripple.remove();
+    if (e.pointerType !== 'mouse' || e.button !== 0 || reduced.matches) return;
     // The lure brightens for a moment in the deep
     halo.firstElementChild?.animate(
       [{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }],
       { duration: 420, easing: 'ease-out', composite: 'add' }
     );
   };
-  const onUp = () => cursor.classList.remove('is-down');
   const onLeave = () => {
     show(false);
-    cursor.classList.remove('is-down', 'is-hover');
+    light.classList.remove('is-hover');
   };
   const onOut = (e: PointerEvent) => {
     // Leaving the window, or entering an iframe (the CV preview): the native cursor takes over
@@ -266,7 +225,6 @@ function start(reduced: MediaQueryList): () => void {
   window.addEventListener('pointermove', onMove, { passive: true });
   document.addEventListener('pointerover', onOver, { passive: true });
   window.addEventListener('pointerdown', onDown, { passive: true });
-  window.addEventListener('pointerup', onUp, { passive: true });
   window.addEventListener('blur', onLeave);
   document.addEventListener('pointerout', onOut, { passive: true });
   root.addEventListener('pointerleave', onLeave);
@@ -276,12 +234,10 @@ function start(reduced: MediaQueryList): () => void {
     window.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerover', onOver);
     window.removeEventListener('pointerdown', onDown);
-    window.removeEventListener('pointerup', onUp);
     window.removeEventListener('blur', onLeave);
     document.removeEventListener('pointerout', onOut);
     root.removeEventListener('pointerleave', onLeave);
     if (applyDepth === paint) applyDepth = null;
     light.remove();
-    cursor.remove();
   };
 }

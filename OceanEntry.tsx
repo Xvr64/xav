@@ -255,6 +255,10 @@ export const ProgressiveOceanEntry: React.FC<ProgressiveOceanEntryProps> = React
               </span>
             </p>
           </div>
+          <div className="hero-scroll-cue" data-hero-chrome aria-hidden="true">
+            <span className="hero-scroll-cue-text">Scroll</span>
+            <div className="hero-scroll-cue-line" />
+          </div>
           {/* The type the ASCII name resolves into; the semantic heading follows the stage */}
           <p className="hero-name ed-grid" data-hero-name aria-hidden="true">
             <span className="hero-name-first" data-hero-name-line>Xavier</span>

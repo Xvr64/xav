@@ -5,6 +5,7 @@
 export const CV_SECTIONS = [
   { id: 'introduction', label: 'Profile' },
   { id: 'experience', label: 'Experience' },
+  { id: 'work', label: 'Work' },
   { id: 'skills', label: 'Skills' },
   { id: 'education', label: 'Education' },
   { id: 'languages', label: 'Languages' },

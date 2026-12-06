@@ -50,6 +50,8 @@ export const SEA_OPEN: SeaState = { grain: 1, reach: 1, pace: 1, ripple: 0.32, w
 export const SEA_STATES: Readonly<Record<string, SeaState>> = {
   // Long, gentle currents: unbroken level lines, travelling steadily
   experience: { grain: 0.85, reach: 2.2, pace: 0.8, ripple: 0.2, warp: 1.2, cross: 0, shimmer: 0.8, set: 3, run: 1.9, lanes: 0.9, speed: 0.85 },
+  // Focused clarity: poised currents for selected creative & technical dossiers
+  work: { grain: 1.05, reach: 1.4, pace: 1.0, ripple: 0.24, warp: 1.35, cross: 0, shimmer: 0.95, set: 2.3, run: 1.4, lanes: 1.0, speed: 1.05 },
   // Finer, more energetic movement: short lines, close together, quick
   skills: { grain: 1.45, reach: 0.85, pace: 1.7, ripple: 0.42, warp: 1.8, cross: 0, shimmer: 1.4, set: 1.5, run: 0.5, lanes: 1.45, speed: 1.9 },
   // Broad, slow-moving swells: few, long, heavy lines, far apart
@@ -62,8 +64,8 @@ export const SEA_STATES: Readonly<Record<string, SeaState>> = {
   contact: { grain: 0.75, reach: 1.4, pace: 0.12, ripple: 0.14, warp: 1.2, cross: 0, shimmer: 0.3, set: 3.2, run: 1.6, lanes: 0.7, speed: 0.07 }
 };
 
-/** The most states and meetings the ocean's shader holds (the open water, then six sections). */
-export const SEA_MAX_STATES = 7;
+/** The most states and meetings the ocean's shader holds (the open water, then seven sections). */
+export const SEA_MAX_STATES = 8;
 export const SEA_MAX_EDGES = SEA_MAX_STATES - 1;
 /** A meeting never reaches further than this share of a screen to either side… */
 export const SEA_BLEND_SCREEN = 0.34;

@@ -13,6 +13,18 @@ export interface ExperienceItem {
   domainTag: string;
 }
 
+export interface WorkItem {
+  id: string;
+  index: string;
+  title: string;
+  date: string;
+  category: string;
+  summary: string;
+  tools: string[];
+  url?: string;
+  urlLabel?: string;
+}
+
 export interface LocationItem {
   id: string;
   index: string;
@@ -410,7 +422,31 @@ export const CV_DATA = {
         'Monitoring luxury retail positioning, flagship concepts, and brand activations across Europe and Asia (Celine, Louis Vuitton, Hermès).',
       namedEntities: ['Celine', 'Louis Vuitton', 'Hermès']
     }
-  ] as InterestCategory[]
+  ] as InterestCategory[],
+  work: [
+    {
+      id: 'oceanographic-portfolio',
+      index: '01',
+      title: 'Oceanographic Portfolio',
+      date: '2026',
+      category: 'WebGL · ASCII · Creative Dev',
+      summary: 'Interactive 3D WebGL whale renderer, procedural ASCII ocean shaders, and editorial CV.',
+      tools: ['TypeScript', 'React', 'Three.js', 'GLSL'],
+      url: 'https://xavierhery.com',
+      urlLabel: 'xavierhery.com'
+    },
+    {
+      id: 'tage-mage-revision',
+      index: '02',
+      title: 'TAGE MAGE Revision',
+      date: '2026',
+      category: 'EdTech · AI-Built Web App',
+      summary: 'Interactive TAGE MAGE exam preparation web platform built with Antigravity.',
+      tools: ['Claude Code', 'Antigravity', 'AI Agents'],
+      url: 'https://practicetagemage.heryxx44.workers.dev/',
+      urlLabel: 'practicetagemage.heryxx44.workers.dev'
+    }
+  ] as WorkItem[]
 };
 
 /** The original CV, as a PDF: linked from the arrival screen and the page's fixed corner. */

@@ -234,6 +234,7 @@ export const ProfileCityFrame: React.FC<ProfileCityFrameProps> = React.memo(({ s
               <img
                 src={slot.photoSrc}
                 alt={slot.alt}
+                loading="lazy"
                 decoding="async"
                 onLoad={onImageLoad}
               />

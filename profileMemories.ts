@@ -15,6 +15,7 @@ export function mountProfileMemories(itinerary: HTMLElement) {
   let complete = false;
   let playing = false;
   let prepared = false;
+  let preparing = false;
   let bounds: DOMRect[] = [];
   let measuredW = 0;
   let measuredH = 0;
@@ -58,23 +59,41 @@ export function mountProfileMemories(itinerary: HTMLElement) {
     memoryWater.refresh?.();
   }
 
+  function startPrepare() {
+    if (preparing || !alive) return;
+    preparing = true;
+    Promise.all(frames.map(async (frame, i) => {
+      try {
+        const img = frame.querySelector('img');
+        if (img) img.loading = 'eager';
+        const plate = await prepareMemoryPlate(frame);
+        if (alive) {
+          plates[i] = plate;
+          plate?.draw(Number(complete), Number(complete));
+        }
+      } catch { /* The semantic img element remains the stable accessible fallback. */ }
+    })).then(() => {
+      if (!alive) return;
+      syncProfilePhotoSizes(itinerary);
+      prepared = plates.length === 8 && plates.every(Boolean);
+    });
+  }
+
   finish(false);
-  Promise.all(frames.map(async (frame, i) => {
-    try {
-      const plate = await prepareMemoryPlate(frame);
-      if (alive) {
-        plates[i] = plate;
-        plate?.draw(Number(complete), Number(complete));
-      }
-    } catch { /* The semantic img element remains the stable accessible fallback. */ }
-  })).then(() => {
-    if (!alive) return;
-    syncProfilePhotoSizes(itinerary);
-    prepared = plates.length === 8 && plates.every(Boolean);
-  });
+  const io = typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) {
+          startPrepare();
+          io?.disconnect();
+        }
+      }, { rootMargin: '1200px 0px' })
+    : null;
+  if (io) io.observe(itinerary);
+  else startPrepare();
 
   return {
     setActive(value: boolean) {
+      if (value) startPrepare();
       if (active === value) return;
       active = value;
       memoryWater.framed = value;
@@ -85,6 +104,7 @@ export function mountProfileMemories(itinerary: HTMLElement) {
     },
     finish,
     begin(reverse: boolean) {
+      startPrepare();
       active = true;
       memoryWater.framed = true;
       // Unsupported or still-decoding renderers resolve the accessible endpoint cleanly.
@@ -155,6 +175,7 @@ export function mountProfileMemories(itinerary: HTMLElement) {
     destroy() {
       alive = false;
       active = false;
+      io?.disconnect();
       memoryWater.framed = false;
       finish(false);
       frames.forEach(frame => delete frame.dataset.memoryPhase);

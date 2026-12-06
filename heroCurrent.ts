@@ -140,6 +140,8 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
   let horizonRest = 0;
   let horizonEnd = -40;
   let lastTypeOpacity = -1;
+  let lastChromeOpacity = -1;
+  const chrome = Array.from(stage.querySelectorAll<HTMLElement>('[data-hero-chrome]'));
 
   // Glyph atlas: one column per character, one row per ink
   const atlas = document.createElement('canvas');
@@ -159,7 +161,7 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
     a.clearRect(0, 0, atlas.width, atlas.height);
     a.textAlign = 'center';
     a.textBaseline = 'middle';
-    a.font = `600 ${(cellH * 0.94 * dpr).toFixed(2)}px "JetBrains Mono", ui-monospace, monospace`;
+    a.font = `600 ${(cellH * 0.94 * dpr).toFixed(2)}px "IBM Plex Mono", ui-monospace, monospace`;
     INKS.forEach((ink, row) => {
       a.fillStyle = ink;
       CHARS.forEach((ch, col) => a.fillText(ch, col * atlasW + atlasW / 2, row * atlasH + atlasH / 2 + 0.5 * dpr));
@@ -417,6 +419,14 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
       lastTypeOpacity = typeOpacity;
       nameEl.style.opacity = String(typeOpacity);
     }
+    const chromeOpacity = Math.round((1 - smooth(0.02, 0.22, t)) * 100) / 100;
+    if (chromeOpacity !== lastChromeOpacity) {
+      lastChromeOpacity = chromeOpacity;
+      for (const el of chrome) {
+        el.style.opacity = chromeOpacity === 1 ? '' : String(chromeOpacity);
+        el.style.pointerEvents = chromeOpacity < 0.1 ? 'none' : '';
+      }
+    }
     onFrame?.({ t, stageTop: top, stageHeight: H });
 
     // Real headline letters break up exactly as their fragments are released
@@ -564,6 +574,10 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
       observer.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', remeasure);
       for (const el of letters) el.style.opacity = '';
+      for (const el of chrome) {
+        el.style.opacity = '';
+        el.style.pointerEvents = '';
+      }
       canvas.style.transform = '';
       nameEl.style.opacity = '';
       onZones?.([]);

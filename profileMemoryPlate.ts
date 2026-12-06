@@ -391,7 +391,7 @@ function bakeAsciiLayers(cells: readonly AnalyzedCell[], spec: PlateGridSpec) {
   const { canvasW, canvasH, cols, rows } = spec;
   const cellW = canvasW / cols;
   const cellH = canvasH / rows;
-  const font = `700 ${Math.max(8, Math.round(cellH * 0.98))}px "JetBrains Mono", ui-monospace, monospace`;
+  const font = `700 ${Math.max(8, Math.round(cellH * 0.98))}px "IBM Plex Mono", ui-monospace, monospace`;
 
   const inkCanvas = document.createElement('canvas');
   inkCanvas.width = canvasW;

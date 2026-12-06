@@ -3,13 +3,22 @@ import assert from 'node:assert/strict';
 import { CV_SECTIONS } from './sections.ts';
 import { CV_DATA } from './cvData.ts';
 
-test('seven chapters, in reading order, with unique ids', () => {
-  assert.deepEqual(CV_SECTIONS.map((s) => s.id), ['introduction', 'experience', 'skills', 'education', 'languages', 'interests', 'contact']);
+test('eight chapters, in reading order, with unique ids', () => {
+  assert.deepEqual(CV_SECTIONS.map((s) => s.id), ['introduction', 'experience', 'work', 'skills', 'education', 'languages', 'interests', 'contact']);
   assert.equal(new Set(CV_SECTIONS.map((s) => s.id)).size, CV_SECTIONS.length);
 });
 
 test('every chapter has a name for the gauge', () => {
   for (const section of CV_SECTIONS) assert.ok(section.label.length > 0);
+});
+
+test('selected work dossiers carry factual titles and summaries', () => {
+  assert.ok(CV_DATA.work.length >= 2);
+  for (const item of CV_DATA.work) {
+    assert.ok(item.title.length > 0);
+    assert.ok(item.summary.length > 0);
+    assert.ok(item.tools.length > 0);
+  }
 });
 
 test('interests read once each, every line a full sentence, with the CV facts untouched', () => {

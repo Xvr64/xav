@@ -177,12 +177,17 @@ export function CreationIntro() {
         const settleEnd = performance.now() + 320;
         let prevMag = lastWheelMag;
         let prevAt = lastWheelAt;
+        let tailTimer = 0;
+        const cleanupTail = () => {
+          window.clearTimeout(tailTimer);
+          window.removeEventListener('wheel', absorbTail, true);
+        };
         const absorbTail = (event: WheelEvent) => {
           const now = performance.now();
           const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
           const mag = Math.abs(event.deltaY * unit);
           if (now > settleEnd || now - prevAt > 140 || event.deltaY <= 0 || mag > prevMag * 1.35) {
-            window.removeEventListener('wheel', absorbTail, true);
+            cleanupTail();
             return;
           }
           prevMag = mag;
@@ -190,6 +195,7 @@ export function CreationIntro() {
           event.preventDefault();
           event.stopImmediatePropagation();
         };
+        tailTimer = window.setTimeout(cleanupTail, 340);
         window.addEventListener('wheel', absorbTail, { capture: true, passive: false });
       }
       if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus({ preventScroll: true });
@@ -197,11 +203,10 @@ export function CreationIntro() {
     };
   }, [creation.active]);
 
-  // When the intro has completed and the visitor is at the top of the page, allow an upward gesture to reverse into the intro naturally
+  // When the intro has completed and the visitor is at the top of the page, allow an upward wheel gesture to reverse into the intro naturally (preserve native pull-to-refresh on touch).
   useEffect(() => {
     if (creation.active) return;
     const gestures = createWheelGestures();
-    let touchStartY = 0;
     const onWheelReopen = (event: WheelEvent) => {
       if (window.scrollY > 2) return;
       if (event.ctrlKey) return;
@@ -215,25 +220,9 @@ export function CreationIntro() {
         reopenCreationInReverse();
       }
     };
-    const onTouchStartReopen = (event: TouchEvent) => {
-      if (window.scrollY <= 2 && event.touches.length === 1) {
-        touchStartY = event.touches[0].clientY;
-      }
-    };
-    const onTouchMoveReopen = (event: TouchEvent) => {
-      if (window.scrollY > 2 || event.touches.length !== 1) return;
-      const dy = touchStartY - event.touches[0].clientY;
-      if (dy < -32) {
-        reopenCreationInReverse();
-      }
-    };
     window.addEventListener('wheel', onWheelReopen, { capture: true, passive: false });
-    window.addEventListener('touchstart', onTouchStartReopen, { passive: true });
-    window.addEventListener('touchmove', onTouchMoveReopen, { passive: true });
     return () => {
       window.removeEventListener('wheel', onWheelReopen, true);
-      window.removeEventListener('touchstart', onTouchStartReopen);
-      window.removeEventListener('touchmove', onTouchMoveReopen);
     };
   }, [creation.active]);
 

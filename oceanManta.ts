@@ -150,7 +150,7 @@ export function bakeMantaAtlas(dpr: number): { atlas: HTMLCanvasElement; tilePx:
   const aCtx = atlas.getContext('2d');
   if (!aCtx) return { atlas, tilePx };
   aCtx.scale(atlasScale, atlasScale);
-  aCtx.font = 'bold 8.5px "JetBrains Mono", monospace';
+  aCtx.font = 'bold 8.5px "IBM Plex Mono", monospace';
   aCtx.textAlign = 'center';
   aCtx.textBaseline = 'middle';
   // Row 5: Halo border stamps (0: '.', 1: ':', 2: '+'), ambient (masterAlpha 0.32); the ray is
@@ -170,7 +170,7 @@ export function bakeMantaAtlas(dpr: number): { atlas: HTMLCanvasElement; tilePx:
     aCtx.fillText(haloChars[hIdx], px + cellSize * 0.5, pyHalo + cellSize * 0.5 + 0.5);
   }
   // Row 19: ABYSS OCEAN, desaturated teal crest (the first four of its ten glyphs)
-  aCtx.font = '500 9px "JetBrains Mono", monospace';
+  aCtx.font = '500 9px "IBM Plex Mono", monospace';
   const OCEAN_GLYPHS = ['·', '.', ':', '-', '~', '=', '+', '*', '#', '@'];
   const tier = { row: MANTA_ABYSS_ROW, r: 122, g: 166, b: 156, baseA: 0.34 };
   const py = tier.row * cellSize;

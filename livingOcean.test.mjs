@@ -130,7 +130,7 @@ test('a jump is not a scroll, and the same motion gives the same water at any fr
 // --- Sea states -----------------------------------------------------------------------------
 
 const PAGE = [
-  { id: 'home', top: 0 }, { id: 'introduction', top: 8100 }, { id: 'experience', top: 8866 }, { id: 'skills', top: 9570 },
+  { id: 'home', top: 0 }, { id: 'introduction', top: 8100 }, { id: 'experience', top: 8866 }, { id: 'work', top: 9200 }, { id: 'skills', top: 9570 },
   { id: 'education', top: 10089 }, { id: 'languages', top: 10839 }, { id: 'interests', top: 11701 }, { id: 'contact', top: 12368 }
 ];
 
@@ -138,7 +138,7 @@ test('every section after the profile has its own sea, and nothing above it chan
   const ids = CV_SECTIONS.map((s) => s.id).filter((id) => id !== 'introduction');
   assert.deepEqual(Object.keys(SEA_STATES), ids);
   const sea = layoutSea(PAGE, 900);
-  assert.equal(sea.states.length, 7);
+  assert.equal(sea.states.length, 8);
   assert.equal(sea.states[0], SEA_OPEN);
   assert.ok(sea.states.length <= SEA_MAX_STATES && sea.edges.length <= SEA_MAX_EDGES);
   // The cover, the Globe's journey and the profile lie wholly in the ocean as it was
@@ -160,7 +160,7 @@ test('states meet over a wide stretch of water, never at a line, and never two m
       if (last !== null) assert.ok(Math.abs(value - last) < 0.02, `a step at ${y}`);
       last = value;
     }
-    assert.deepEqual(seaAt(sea, 12368 + 400), { from: 5, to: 6, mix: 1 });
+    assert.deepEqual(seaAt(sea, 12368 + 400), { from: 6, to: 7, mix: 1 });
   }
 });
 
