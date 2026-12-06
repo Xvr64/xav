@@ -6,6 +6,7 @@ import {
   createInputGestureIds,
   createMagneticGestureMachine,
   createProfileTransferPlayhead,
+  CV_TRAVEL_EVENT,
   depthGlideEase,
   depthPassagePhase,
   inSweepPhase,
@@ -460,15 +461,25 @@ export function mountMagneticCV() {
   }
 
   /** `gestureId` names the physical gesture that starts the move (createInputGestureIds), so a
-   * Profile transfer can tell that gesture's own continuation from a fresh one. */
-  function start(from: Chapter, to: Chapter, dir: GestureDirection, keyboard = false, now = performance.now(), gestureId = 0) {
+   * Profile transfer can tell that gesture's own continuation from a fresh one. `landAtTop` lands
+   * on the destination's opening even when travelling upward (a jump to a named chapter). */
+  function start(
+    from: Chapter,
+    to: Chapter,
+    dir: GestureDirection,
+    keyboard = false,
+    now = performance.now(),
+    gestureId = 0,
+    landAtTop = false
+  ) {
     userInteracted = true;
     const startY = scrollY;
     const cityMove = from === to;
     const transfer = !reduce.matches && cityMove && (dir > 0 ? cityStep === 0 : cityStep === 1);
     const isWhalePassage = !reduce.matches && from.id === 'introduction' && to.id === 'experience' && dir === 1;
-    if (isProfile(to)) selectStep(cityMove ? cityStep + dir : dir > 0 ? 0 : cityStops.length - 1, !transfer);
-    const endY = isProfile(to) ? cityStops[cityStep] : dir > 0 ? to.top : to.end;
+    const opening = dir > 0 || landAtTop;
+    if (isProfile(to)) selectStep(cityMove ? cityStep + dir : opening ? 0 : cityStops.length - 1, !transfer);
+    const endY = isProfile(to) ? cityStops[cityStep] : opening ? to.top : to.end;
     const isGlobeHandoff = from.kind === 'globe' || to.kind === 'globe';
     const preset = transitionPresetFor(from.id, to.id, dir);
     const duration = isWhalePassage
@@ -1542,8 +1553,26 @@ export function mountMagneticCV() {
     });
   }
 
+  /**
+   * A named chapter asked for by the ⌘K console (navigateToSection with travel): play the
+   * chapter transition from wherever the reader is instead of cutting to it. Cancels the event
+   * when it takes the move, so the caller knows not to fall back on its own.
+   */
+  function travel(event: Event) {
+    const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+    const destination = chapters.find(c => c.id === id);
+    if (!destination || reduce.matches || animation || !owns()) return;
+    const from = chapterAt(scrollY);
+    if (from === destination) return;
+    event.preventDefault();
+    const dir: GestureDirection = chapters.indexOf(destination) > chapters.indexOf(from) ? 1 : -1;
+    interrupt();
+    start(from, destination, dir, true, performance.now(), 0, true);
+  }
+
   window.addEventListener('popstate', navigateHistory, options);
   window.addEventListener('hashchange', navigateHistory, options);
+  window.addEventListener(CV_TRAVEL_EVENT, travel, options);
   window.addEventListener('pagehide', interrupt, options);
   document.addEventListener('visibilitychange', interrupt, options);
 
