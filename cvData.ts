@@ -251,13 +251,15 @@ export const CV_DATA = {
       index: '01',
       title: 'AI & Tech Tools',
       verbatimSummary:
-        'Prompt engineering (incl. OpenClaw, Google AI Studio, Antigravity, OpenAI Codex).',
+        'Prompt engineering & AI-assisted development (Claude Code, OpenAI Codex, Cursor, Google AI Studio, Antigravity, OpenClaw).',
       items: [
         { name: 'Prompt engineering', classification: 'Methodology & Workflow' },
-        { name: 'OpenClaw', classification: 'AI & Tech Tool' },
+        { name: 'Claude Code', classification: 'AI & Tech Tool' },
+        { name: 'OpenAI Codex', classification: 'AI & Tech Tool' },
+        { name: 'Cursor', classification: 'AI & Tech Tool' },
         { name: 'Google AI Studio', classification: 'AI & Tech Tool' },
         { name: 'Antigravity', classification: 'AI & Tech Tool' },
-        { name: 'OpenAI Codex', classification: 'AI & Tech Tool' }
+        { name: 'OpenClaw', classification: 'AI & Tech Tool' }
       ]
     },
     {

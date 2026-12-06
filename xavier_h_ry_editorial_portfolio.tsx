@@ -24,6 +24,7 @@ import {
   LANES_INTERESTS,
   LANES_LANGUAGES,
   LANES_SKILLS,
+  LANES_WORK,
   LANES_INTRO,
   LANES_INTRO_NARROW,
   OceanIntroduction,
@@ -80,18 +81,21 @@ const Skills = () => (
       <FloatingSectionHeader layout="benchmark" title="Skills & tools" />
     </RevealBlock>
 
-    {/* An index: each discipline's tools on one ruled row. The CV's summaries and
-        classifications stay in cvData; on the page the tools speak for themselves. */}
+    {/* An architectural triptych: three disciplines side by side, each with its display
+        heading and ruled tool list. The CV's summaries stay in cvData. */}
     <div className="skill-index">
       {CV_DATA.skills.map((category, idx) => (
-        <RevealBlock key={category.id} delayMs={idx * 110} className="skill-row ed-grid">
-          <h3 className="skill-label meta">
+        <RevealBlock key={category.id} delayMs={idx * 110} className="skill-row">
+          <h3 className="skill-label entry-title">
             <BioWords text={category.title} />
           </h3>
           <ul className="skill-items">
             {category.items.map((skill) => (
-              <li key={skill.name} className="item">
-                <BioWords text={skill.name} />
+              <li key={skill.name} className="skill-item item">
+                <span className="skill-item-name">
+                  <BioWords text={skill.name} />
+                </span>
+                <span className="skill-item-tick" aria-hidden="true" data-ascii-preserve />
               </li>
             ))}
           </ul>
@@ -268,7 +272,7 @@ export default function App() {
       <HeroCurrentLayer />
       <WhaleStretch sectionId="introduction" lanes={LANES_INTRO} narrowLanes={LANES_INTRO_NARROW} />
       <WhaleStretch sectionId="experience" lanes={LANES_EXPERIENCE} narrowLanes={LANES_EXPERIENCE_NARROW} />
-      <WhaleStretch sectionId="work" lanes={LANES_SKILLS} narrowLanes={LANES_DEEP_NARROW} />
+      <WhaleStretch sectionId="work" lanes={LANES_WORK} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="skills" lanes={LANES_SKILLS} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="education" lanes={LANES_EDUCATION} narrowLanes={LANES_DEEP_NARROW} />
       <WhaleStretch sectionId="languages" lanes={LANES_LANGUAGES} narrowLanes={LANES_DEEP_NARROW} />

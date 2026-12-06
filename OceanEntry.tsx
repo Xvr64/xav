@@ -130,7 +130,8 @@ export const LANES_EXPERIENCE_NARROW: Lane[] = [{ x: 0.86, y: 0.95 }, { x: 0.12,
 // right open; and at the last screen the lead rests to the right of the email. On phones the
 // reading column fills the width, so the whales keep to the bottom edge throughout.
 const LANES_RIGHT: Lane[] = [{ x: 0.85, y: 0.6 }, { x: 0.15, y: 0.95 }];
-export const LANES_SKILLS = LANES_RIGHT;
+export const LANES_WORK = LANES_RIGHT;
+export const LANES_SKILLS: Lane[] = [{ x: 0.78, y: 0.88 }, { x: 0.16, y: 0.95 }];
 export const LANES_EDUCATION = LANES_RIGHT;
 export const LANES_LANGUAGES: Lane[] = [{ x: 0.83, y: 0.64 }, { x: 0.12, y: 0.95 }];
 export const LANES_INTERESTS = LANES_RIGHT;

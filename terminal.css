@@ -532,10 +532,8 @@ body {
     .work-entry,
     .edu-entry--school,
     .contact-foot { position: relative; view-timeline-name: --row-datum; }
-    .skill-row,
     .work-entry,
     .contact-foot { border-top-color: transparent; }
-    .skill-row::before,
     .work-entry::before,
     .contact-foot::before {
       content: '';
@@ -630,24 +628,104 @@ body {
 .work-tools li + li { margin-top: var(--space-2xs); }
 
 /* ---------------------------------------------------------------------------
-   05 · Skills — an index across the full measure: one ruled row per discipline, its label
-   hanging on line a and its tools running along line b
+   05 · Skills — an architectural triptych across the measure: three disciplines side by side,
+   each headed by its display title over a ruled column of tools
    --------------------------------------------------------------------------- */
+.skill-index {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: clamp(24px, 3.2vw, 52px);
+  row-gap: var(--space-xl);
+  align-items: start;
+}
 .skill-row {
-  border-top: 1px solid var(--rule-15, rgba(23, 23, 23, 0.15));
-  padding-block: var(--space-m);
-  align-items: baseline;
-}
-.skill-row:last-child { border-bottom: 1px solid var(--rule-15, rgba(23, 23, 23, 0.15)); }
-.skill-row .skill-label { grid-column: a / span 2; margin: 0; }
-.skill-row .skill-items {
-  grid-column: b / end;
+  position: relative;
+  padding-top: var(--space-m);
   display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-l);
-  row-gap: var(--space-xs);
+  flex-direction: column;
 }
-.terminal-portfolio #skills .skill-items li { line-height: var(--leading-h3); letter-spacing: var(--tracking-h3); }
+.skill-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--rule-20, rgba(23, 23, 23, 0.2));
+  transition: background-color 240ms ease;
+}
+.terminal-portfolio #skills .skill-label {
+  font-family: var(--font-display);
+  font-variation-settings: 'opsz' 72;
+  font-weight: var(--display-weight, 300);
+  font-size: clamp(26px, 2.35vw, 36px);
+  line-height: 1.08;
+  letter-spacing: -0.022em;
+  color: var(--ink-171717, #171717);
+  margin: 0 0 clamp(20px, 2.6vh, 28px);
+}
+.skill-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-12, rgba(23, 23, 23, 0.12));
+}
+.terminal-portfolio #skills .skill-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s);
+  padding-block: clamp(11px, 1.45vh, 15px);
+  border-bottom: 1px solid var(--rule-10, rgba(23, 23, 23, 0.1));
+  font-size: clamp(16.5px, 1.18vw, 19px);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--ink-171717, #171717);
+  transition: opacity 220ms ease, border-color 220ms ease;
+}
+.skill-item-name {
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.skill-item-tick {
+  flex: none;
+  width: 8px;
+  height: 1px;
+  background: var(--ink-52595E, #52595E);
+  opacity: 0.34;
+  transition: width 280ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease, background-color 220ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .skill-row:hover::before {
+    background: color-mix(in srgb, var(--ink-2F4858, #2F4858) 65%, transparent);
+  }
+  .skill-items:hover .skill-item:not(:hover) {
+    opacity: 0.54;
+  }
+  .skill-item:hover {
+    border-bottom-color: var(--rule-20, rgba(23, 23, 23, 0.2));
+  }
+  .skill-item:hover .skill-item-name {
+    transform: translateX(5px);
+  }
+  .skill-item:hover .skill-item-tick {
+    width: 18px;
+    opacity: 0.95;
+    background: var(--ink-2F4858, #2F4858);
+  }
+}
+@media (min-width: 1101px) {
+  .skill-index {
+    padding-right: clamp(56px, 5.2vw, 80px);
+  }
+}
+@media (max-width: 860px) {
+  .skill-index {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-l);
+  }
+}
 
 /* ---------------------------------------------------------------------------
    06 · Education — the degree as an entry, then the schools as a ruled list. Every row hangs
@@ -875,7 +953,9 @@ body {
   .entry-list--wide > * + * { margin-top: var(--space-xl); }
   .exp-entry { row-gap: var(--space-s); }
   .exp-entry .exp-scope { margin-top: var(--space-xs); }
-  .skill-row { row-gap: var(--space-xs); padding-block: var(--space-s); }
+  .skill-row { padding-top: 12px; }
+  .terminal-portfolio #skills .skill-label { font-size: clamp(22px, 5.8vw, 26px); margin-bottom: 8px; }
+  .terminal-portfolio #skills .skill-items li { padding-block: 6px; font-size: 15.5px; }
   .lang-row { margin-left: 0; column-gap: var(--space-s); }
   .lang-row:nth-child(even) { margin-left: var(--space-l); }
   .contact-foot { margin-top: var(--space-xl); }
@@ -1357,6 +1437,8 @@ body {
   /* No decoding motion, so there is nothing for the decoding sound to accompany */
   .decode-sound-toggle { display: none; }
   [data-editorial-section] { transition: none; }
+  .skill-row::before, .skill-item, .skill-item-name, .skill-item-tick { transition: none !important; }
+  .skill-item:hover .skill-item-name { transform: none !important; }
   .terminal-portfolio *, .terminal-portfolio *::before, .terminal-portfolio *::after { scroll-behavior: auto !important; }
 }
 

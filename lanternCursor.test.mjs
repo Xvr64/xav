@@ -11,6 +11,7 @@ test('native OS cursor is always preserved and lantern-active is never toggled',
   assert.equal(NATIVE_CURSOR_PRESERVED, true);
   const src = fs.readFileSync(new URL('./lanternCursor.ts', import.meta.url), 'utf8');
   assert.equal(src.includes('lantern-active'), false, 'lanternCursor must never add lantern-active to hide the OS cursor');
+  assert.equal(src.includes('pointerdown'), false, 'no mouse-click pulse animation');
 });
 
 test('surface: a quiet slate mark with no light of its own', () => {

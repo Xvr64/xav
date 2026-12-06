@@ -1,10 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { AmbientWhaleLayer } from './AmbientWhaleLayer';
-import { playSonarPing, setSoundDepth } from './decodeAudio';
-import { MAX_PINGS, arrivalTime, echoStrength, isOpenWaterClick, pingRadius, pingStrength } from './sonarPing';
+import { setSoundDepth } from './decodeAudio';
 import { waterShade } from './terminalMotion';
 import { applyAbyssPalette, applyAbyssWash, abyssPaletteScoped, globeScrollGeometry, inkMixFromAbyss, releaseAbyssPalette } from './abyssPalette';
-import { ambientWhalesLive, migrationRunway, readingZones, whalePassage } from './oceanDirection';
+import { migrationRunway, whalePassage } from './oceanDirection';
 import { globeStageFillsScreen } from './oceanWorld';
 import { migrationAt } from './migrationScene';
 import {
@@ -15,28 +14,22 @@ export interface AsciiWhaleBackgroundProps {
   mode: 'ambient' | 'focus' | 'off';
 }
 
-/** Seconds a sonar ping lives (its ring and the whales' echoes), as before. */
-const PING_LIFE_S = 3;
-/** Spine node (of the whales' 48) the echoes answer from: the body's middle, as before. */
-const ECHO_NODE = 24;
-/** Echo radius per whale, as a share of the main whale's on-screen body length. */
-const ECHO_SCALE = [1.0, 0.58];
 /** Frames the water looks again for the Globe's first measurement (about 5 s at 60 Hz). */
 const UNMEASURED_RETRY_FRAMES = 300;
 
 /**
- * The ocean layer: the shared 3D whales (AmbientWhaleLayer) between two 2D sonar canvases, and
+ * The ocean layer: the shared 3D whales (AmbientWhaleLayer) between two 2D ocean-life canvases, and
  * the page's palette, lantern depth and sound depth, which follow the scroll.
  *
  * Nothing here runs on its own. The palette, the lantern and the sound are brought up to date
  * once per frame in which the page scrolled or changed size (one coalesced rAF); the 2D canvases
- * hold no pixels and no backing store until an open-water click sends a ping, or a distant manta
- * ray crosses deep water (oceanManta.ts), and draw only for as long as one of them is there: the
- * ray's wait is a timeout, not a loop. (The 2D whales, fish, wake and generative water this file
- * used to animate at display rate had been retired behind the 3D whales: they drew nothing.)
+ * hold no pixels and no backing store until a distant manta ray crosses deep water (oceanManta.ts),
+ * and draw only for as long as it is in sight: the ray's wait is a timeout, not a loop. (The 2D
+ * whales, fish, wake and generative water this file used to animate at display rate had been
+ * retired behind the 3D whales: they drew nothing.)
  */
 export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.memo(({ mode }) => {
-  // Sonar rings pass beneath the whales; the whales' echoes are drawn above them
+  // Distant ocean silhouettes pass beneath the whales; the upper canvas stays empty at rest
   const underRef = useRef<HTMLCanvasElement | null>(null);
   const overRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -107,9 +100,8 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     };
 
     // ------------------------------------------------------------------------
-    // SONAR — a click in open water sends a ring outward from where it landed (sonarPing.ts)
+    // 2D OCEAN-LIFE CANVASES — sized on demand while the manta ray crosses
     // ------------------------------------------------------------------------
-    const pings: { x: number; y: number; at: number }[] = [];
     let pingRaf = 0;
     let sized = false;
     const sizeCanvases = () => {
@@ -137,8 +129,8 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     // ------------------------------------------------------------------------
     // THE DEEP-WATER SILHOUETTE — a distant manta ray glides past now and then, only once the
     // visitor has descended (oceanManta.ts: main's ray, its timing, planform and glyphs). It is
-    // drawn on the canvas beneath the whales, after the sonar rings, as on main. Its wait is a
-    // timeout; frames run only while it crosses; reduced motion and focus mode never see it.
+    // drawn on the canvas beneath the whales. Its wait is a timeout; frames run only while it
+    // crosses; reduced motion and focus mode never see it.
     // ------------------------------------------------------------------------
     const ray = newMantaRay();
     const mantaTiles = isFocus ? null : bakeMantaAtlas(window.devicePixelRatio || 1);
@@ -224,7 +216,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       if (visibility > 0.01 && mantaTiles) {
         drawMantaRay(underCtx, mantaTiles.atlas, mantaTiles.tilePx, pose, visibility, abyssNow(),
           Math.ceil(viewW / MANTA_CELL), Math.ceil(viewH / MANTA_CELL));
-      } else if (!pings.length) {
+      } else {
         // Out of sight up the page: no frames until the water is deep again (resumeParkedRay)
         rayParkedAt = now;
       }
@@ -233,11 +225,9 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     const drawPings = (now: number) => {
       pingRaf = 0;
       if (document.hidden) return;
-      const nowS = performance.now() / 1000;
-      while (pings.length && nowS - pings[0].at > PING_LIFE_S) pings.shift();
-      // Quiet water (no ping, no ray in sight): the canvases give their backing stores back
+      // Quiet water (no ray in sight): the canvases give their backing stores back
       const rayInSight = ray.active && rayParkedAt < 0;
-      if (!pings.length && !rayInSight) {
+      if (!rayInSight) {
         releaseCanvases();
         return;
       }
@@ -247,91 +237,12 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       underCtx.clearRect(0, 0, w, h);
       overCtx?.clearRect(0, 0, w, h);
 
-      // The ring: glyphs along a spreading circle, in the water's ink (slate on light water,
-      // seafoam in the deep), passing beneath the whales and never over a line of text
-      const deep = Math.max(0, Math.min(1, (abyssNow() - 0.4) / 0.25));
-      const sonarInk = `rgb(${Math.round(47 + 123 * deep)}, ${Math.round(72 + 152 * deep)}, ${Math.round(88 + 126 * deep)})`;
-      const lines = pings.length ? readingZones.read() : [];
-      const ctx = underCtx;
-      ctx.font = '500 12px "IBM Plex Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = sonarInk;
-      for (const ping of pings) {
-        const age = nowS - ping.at;
-        const strength = pingStrength(age);
-        if (strength <= 0.01) continue;
-        for (const [offset, share, glyph] of [[0, 1, ':'], [-16, 0.45, '·']] as const) {
-          const radius = pingRadius(age) + offset;
-          if (radius < 4) continue;
-          const count = Math.max(8, Math.round((Math.PI * 2 * radius) / 13));
-          ctx.globalAlpha = Math.min(1, strength * share * 0.95);
-          for (let k = 0; k < count; k++) {
-            const a = (k / count) * Math.PI * 2;
-            const x = ping.x + Math.cos(a) * radius;
-            const y = ping.y + Math.sin(a) * radius;
-            if (x < -8 || x > w + 8 || y < -8 || y > h + 8) continue;
-            let behindText = false;
-            for (let li = 0; li < lines.length; li++) {
-              const r = lines[li];
-              if (x > r.left - 4 && x < r.left + r.width + 4 && y > r.top - 4 && y < r.top + r.height + 4) {
-                behindText = true;
-                break;
-              }
-            }
-            if (!behindText) ctx.fillText(glyph, x, y);
-          }
-        }
-      }
-      ctx.globalAlpha = 1;
-
-      // The ray, on the same canvas after the rings (main's order)
-      if (rayInSight) drawRay(now);
-
-      // The echoes: each whale the ring reaches answers with a brief bracket of glyphs around
-      // the middle of its body, the moment the ring arrives
-      const echoCtx = overCtx ?? underCtx;
-      if (ambientWhalesLive.presence > 0.1) {
-        const bodyLen = Math.min(w, h) * 0.51;
-        echoCtx.font = '500 12px "IBM Plex Mono", monospace';
-        echoCtx.textAlign = 'center';
-        echoCtx.textBaseline = 'middle';
-        echoCtx.fillStyle = sonarInk;
-        for (const ping of pings) {
-          const age = nowS - ping.at;
-          for (let wi = 0; wi < 2; wi++) {
-            const spine = ambientWhalesLive.spines[wi];
-            const tx = spine[ECHO_NODE * 2];
-            const ty = spine[ECHO_NODE * 2 + 1];
-            const tr = bodyLen * ECHO_SCALE[wi] * 0.42;
-            const since = age - arrivalTime(Math.hypot(tx - ping.x, ty - ping.y));
-            const strength = echoStrength(since);
-            if (strength <= 0.01) continue;
-            // An open bracket facing back toward the click, widening a little as it fades
-            const facing = Math.atan2(ping.y - ty, ping.x - tx);
-            const rr = tr * (1 + since * 0.35);
-            echoCtx.globalAlpha = strength * 0.85;
-            for (let k = -4; k <= 4; k++) {
-              const a = facing + k * 0.17;
-              echoCtx.fillText(Math.abs(k) === 4 ? '.' : ':', tx + Math.cos(a) * rr, ty + Math.sin(a) * rr);
-            }
-          }
-        }
-        echoCtx.globalAlpha = 1;
-      }
+      drawRay(now);
       pingRaf = requestAnimationFrame(drawPings);
     };
-    // A frame is due while a ping lives or a ray crosses, and once more after, to clear and release
+    // A frame is due while a ray crosses in sight, and once more after, to clear and release
     const schedulePings = () => {
-      if (!pingRaf && (pings.length || (ray.active && rayParkedAt < 0) || sized) && !document.hidden) pingRaf = requestAnimationFrame(drawPings);
-    };
-    const handleSonarClick = (e: MouseEvent) => {
-      if (prefersReducedMotion || isFocus || e.button !== 0) return;
-      if (!isOpenWaterClick(e.target, window.getSelection()?.toString() ?? '')) return;
-      pings.push({ x: e.clientX, y: e.clientY, at: performance.now() / 1000 });
-      if (pings.length > MAX_PINGS) pings.shift();
-      playSonarPing();
-      schedulePings();
+      if (!pingRaf && ((ray.active && rayParkedAt < 0) || sized) && !document.hidden) pingRaf = requestAnimationFrame(drawPings);
     };
 
     // ------------------------------------------------------------------------
@@ -388,7 +299,6 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     }
     window.addEventListener('resize', handleResize);
     window.addEventListener('scroll', scheduleWater, { passive: true });
-    window.addEventListener('click', handleSonarClick);
     document.addEventListener('visibilitychange', onVisibility);
     motionQuery.addEventListener('change', onMotion);
     scheduleWater();
@@ -397,7 +307,6 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       layoutObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('scroll', scheduleWater);
-      window.removeEventListener('click', handleSonarClick);
       document.removeEventListener('visibilitychange', onVisibility);
       motionQuery.removeEventListener('change', onMotion);
       cancelAnimationFrame(waterRaf);

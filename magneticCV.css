@@ -34,6 +34,10 @@
     line-height: 1.06;
   }
 
+  .terminal-portfolio.magnetic-cv #skills .section-head {
+    padding-bottom: clamp(32px, 4.6vh, 52px);
+  }
+
   /* Mobile optical top-biased framing: eliminates top-third dead voids and bottom clipping
      in Magnetic CV chapters while leaving #introduction / .profile-itinerary and ?magneticCV=0
      untouched. `:is(section, #contact)` carries an ID's specificity (1,3,0) so it outranks both the
@@ -55,6 +59,15 @@
     .terminal-portfolio.magnetic-cv #languages .lang-name {
       font-size: clamp(28px, 8vw, 38px);
       line-height: 1.08;
+    }
+    .terminal-portfolio.magnetic-cv .cv-arch > #skills {
+      padding-block: clamp(44px, 5.5svh, 56px) clamp(18px, 2.5svh, 28px);
+    }
+    .terminal-portfolio.magnetic-cv #skills .section-head {
+      padding-bottom: 16px;
+    }
+    .terminal-portfolio.magnetic-cv #skills .skill-index {
+      row-gap: 16px;
     }
   }
 

@@ -179,15 +179,15 @@ test('the ocean layer keeps time for the ray without a loop: a timeout to arm, f
   assert.ok(/if \(rayVisibility\(\) <= MANTA_START_VISIBILITY\) return;/.test(launch));
   const update = src.slice(src.indexOf('const updateWater'), src.indexOf('const scheduleWater'));
   assert.ok(/resumeParkedRay\(\);\s*tryLaunchRay\(\);/.test(update));
-  // The canvases run while a ping lives or a ray crosses in sight, and give their stores back after
+  // The canvases run while a ray crosses in sight, and give their stores back after
   const draw = src.slice(src.indexOf('const drawPings'), src.indexOf('pingRaf = requestAnimationFrame(drawPings)'));
-  assert.ok(/const rayInSight = ray\.active && rayParkedAt < 0;\s*if \(!pings\.length && !rayInSight\) \{\s*releaseCanvases\(\);\s*return;\s*\}/.test(draw));
-  // Drawn beneath the whales, after the rings, as on main; the next wait armed on exit
-  assert.ok(draw.indexOf('if (rayInSight) drawRay(now);') > draw.indexOf('ctx.fillText(glyph, x, y)'));
+  assert.ok(/const rayInSight = ray\.active && rayParkedAt < 0;\s*if \(!rayInSight\) \{\s*releaseCanvases\(\);\s*return;\s*\}/.test(draw));
+  // Drawn beneath the whales; the next wait armed on exit
+  assert.ok(/drawRay\(now\);/.test(draw));
   const ray = src.slice(src.indexOf('const drawRay'), src.indexOf('const drawPings'));
   assert.ok(/if \(!pose\) \{ armRay\(ray\.wait\); return; \}/.test(ray));
-  // Out of sight up the page (no ping either) the crossing stops its frames until the water is deep again
-  assert.ok(/\} else if \(!pings\.length\) \{[\s\S]*?rayParkedAt = now;/.test(ray));
+  // Out of sight up the page the crossing stops its frames until the water is deep again
+  assert.ok(/\} else \{[\s\S]*?rayParkedAt = now;/.test(ray));
   const resume = src.slice(src.indexOf('const resumeParkedRay'), src.indexOf('const drawRay'));
   assert.ok(/rayVisibility\(\) <= 0\.01\) return;/.test(resume) && /glideMantaRay\(ray, seconds, viewW\)/.test(resume));
   assert.ok(/if \(gone >= 0\) armRay\(Math\.max\(0, ray\.wait - gone\)\);/.test(resume), 'a ray that left meanwhile starts its wait from when it left');

@@ -6,8 +6,8 @@
  * of its own: scrolling back up reverses it exactly.
  *
  * Layers: the halo sits between the ocean canvases and the page content, so it lights the water
- * without washing over text; the core, ring and click ripple sit above everything. All motion is
- * transform/opacity only, driven by one rAF loop that sleeps whenever the cursor is at rest.
+ * without washing over text. All motion is transform/opacity only, driven by one rAF loop that
+ * sleeps whenever the cursor is at rest.
  */
 
 type RGB = readonly [number, number, number];
@@ -205,14 +205,6 @@ function start(reduced: MediaQueryList): () => void {
     light.classList.toggle('is-hover', on);
   };
 
-  const onDown = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || reduced.matches) return;
-    // The lure brightens for a moment in the deep
-    halo.firstElementChild?.animate(
-      [{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }],
-      { duration: 420, easing: 'ease-out', composite: 'add' }
-    );
-  };
   const onLeave = () => {
     show(false);
     light.classList.remove('is-hover');
@@ -224,7 +216,6 @@ function start(reduced: MediaQueryList): () => void {
 
   window.addEventListener('pointermove', onMove, { passive: true });
   document.addEventListener('pointerover', onOver, { passive: true });
-  window.addEventListener('pointerdown', onDown, { passive: true });
   window.addEventListener('blur', onLeave);
   document.addEventListener('pointerout', onOut, { passive: true });
   root.addEventListener('pointerleave', onLeave);
@@ -233,7 +224,6 @@ function start(reduced: MediaQueryList): () => void {
     cancelAnimationFrame(frame);
     window.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerover', onOver);
-    window.removeEventListener('pointerdown', onDown);
     window.removeEventListener('blur', onLeave);
     document.removeEventListener('pointerout', onOut);
     root.removeEventListener('pointerleave', onLeave);
