@@ -1043,107 +1043,213 @@ body {
 .globe-skip-btn:hover { color: var(--ink-171717, #171717); text-decoration-color: currentColor; }
 .globe-skip-btn:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
 
-/* Terminal Command Console (⌘K / Ctrl+K) */
+/* ---------------------------------------------------------------------------
+   Command console (CommandConsole.tsx, ⌘K / Ctrl+K): a PowerShell window. The classic console
+   blue, one monospaced face, PSReadLine's token colours (yellow commands, grey parameters,
+   cyan strings, green comments, red errors), reverse-video selection and a blinking block
+   cursor. No glass, no blur: a terminal window over the page.
+   --------------------------------------------------------------------------- */
 .cmd-overlay {
+  --ps-bg: #012456;
+  --ps-fg: #cccccc;
+  --ps-bright: #f2f2f2;
+  --ps-dim: #8a96aa;
+  --ps-yellow: #f9f1a5;
+  --ps-gray: #a0a0a0;
+  --ps-cyan: #61d6d6;
+  --ps-green: #16c60c;
+  --ps-red: #ff6b6b;
+  --ps-chrome: #1f1f1f;
+  --ps-font: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Lucida Console', var(--font-mono);
   position: fixed;
   inset: 0;
   z-index: 1800;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: clamp(56px, 12vh, 128px) 16px 24px;
-  background: rgba(1, 5, 14, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  padding: clamp(40px, 11vh, 120px) 16px 24px;
+  background: rgba(0, 0, 0, 0.55);
+  animation: cmd-fade 120ms ease-out both;
 }
-.cmd-dialog {
-  width: min(100%, 580px);
-  background: rgba(5, 12, 28, 0.94);
-  border: 1px solid rgba(150, 214, 204, 0.28);
-  color: #e8f0f4;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-  font-family: var(--font-mono);
-}
-.cmd-head {
+.cmd-window {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid rgba(232, 240, 244, 0.14);
+  flex-direction: column;
+  width: min(100%, 780px);
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid #3d3d3d;
+  border-radius: 8px;
+  background: var(--ps-bg);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  font-family: var(--ps-font);
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--ps-fg);
+  animation: cmd-pop 140ms ease-out both;
 }
-.cmd-prompt {
-  color: #96d6cc;
-  font-size: 13px;
+
+/* Title bar */
+.cmd-titlebar {
+  display: flex;
   flex: none;
+  align-items: center;
+  height: 34px;
+  padding-left: 12px;
+  background: var(--ps-chrome);
+  color: #e6e6e6;
+  font-family: 'Segoe UI', var(--font-sans);
+  font-size: 12px;
+  user-select: none;
 }
-.cmd-input {
-  flex: 1;
-  min-width: 0;
+.cmd-title { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.cmd-title-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--ps-bg);
+  color: var(--ps-bright);
+  font-family: var(--ps-font);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cmd-winctl { display: flex; height: 100%; color: #9a9a9a; }
+.cmd-winctl span,
+.cmd-close {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  font-size: 11px;
+}
+.cmd-close {
+  padding: 0;
   border: 0;
   background: transparent;
-  color: #f4f8fa;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  outline: none;
-}
-.cmd-input::placeholder { color: rgba(232, 240, 244, 0.45); }
-.cmd-esc {
-  border: 1px solid rgba(232, 240, 244, 0.2);
-  background: transparent;
-  color: rgba(232, 240, 244, 0.72);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 2px 7px;
+  color: #e6e6e6;
+  font-family: inherit;
   cursor: pointer;
 }
-.cmd-esc:hover { color: #ffffff; border-color: rgba(232, 240, 244, 0.45); }
-.cmd-list {
-  list-style: none;
-  margin: 0;
-  padding: 6px 0;
-  max-height: min(56vh, 420px);
+.cmd-close:hover { background: #c42b1c; color: #ffffff; }
+.cmd-close:focus-visible { outline: 1px solid #ffffff; outline-offset: -3px; }
+
+/* The buffer */
+.cmd-screen {
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px 14px;
+  cursor: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(204, 204, 204, 0.3) transparent;
 }
-.cmd-empty {
-  padding: 18px 16px;
-  font-size: 12px;
-  color: rgba(232, 240, 244, 0.55);
-}
-.cmd-item {
-  width: 100%;
+.cmd-line { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.cmd-banner { margin-bottom: 1.4em; color: var(--ps-bright); }
+.cmd-block + .cmd-block { margin-top: 1.4em; }
+.cmd-dirline { margin: 1.4em 0; }
+.cmd-tok-prompt { color: var(--ps-fg); }
+.cmd-tok-cmd { color: var(--ps-yellow); }
+.cmd-tok-param { color: var(--ps-gray); }
+.cmd-tok-str { color: var(--ps-cyan); }
+.cmd-tok-comment { color: var(--ps-green); }
+.cmd-tok-dim { color: var(--ps-dim); }
+.cmd-tok-error { margin-top: 1.4em; color: var(--ps-red); }
+
+/* Listings: fixed character columns, like Format-Table */
+.cmd-table { margin-top: 1.4em; }
+.cmd-block > .cmd-dirline + .cmd-table { margin-top: 0; }
+.cmd-row {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 12px;
-  padding: 9px 16px;
+  grid-template-columns: 8ch 19ch minmax(0, 1fr);
+  column-gap: 1ch;
+  width: 100%;
+  margin: 0;
+  padding: 0 1ch;
   border: 0;
-  border-left: 2px solid transparent;
   background: transparent;
   color: inherit;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font: inherit;
   text-align: left;
-  cursor: pointer;
+  white-space: pre;
 }
-.cmd-item.is-active,
-.cmd-item:hover {
-  background: rgba(150, 214, 204, 0.1);
-  border-left-color: #96d6cc;
+.cmd-table--actions .cmd-row { grid-template-columns: 11ch 16ch minmax(0, 1fr); }
+.cmd-row > span { overflow: hidden; text-overflow: ellipsis; }
+.cmd-row--head { color: #6ad35a; }
+.cmd-row--rule { color: #6ad35a; }
+.cmd-item { cursor: pointer; }
+.cmd-table--chapters .cmd-item .cmd-col-name { color: var(--ps-cyan); }
+.cmd-table--actions .cmd-item .cmd-col-name { color: var(--ps-yellow); }
+/* Selection: reverse video */
+.cmd-item.is-active { background: var(--ps-fg); color: var(--ps-bg); }
+.cmd-item.is-active .cmd-col-name,
+.cmd-item.is-active .cmd-tok-comment { color: var(--ps-bg); }
+
+/* The prompt line: what is typed, the block cursor, the inline prediction */
+.cmd-promptline { position: relative; margin-top: 1.4em; }
+.cmd-typed { color: var(--ps-yellow); }
+.cmd-ghost { color: #6f7f99; }
+.cmd-cursor {
+  display: inline-block;
+  width: 1ch;
+  height: 1.15em;
+  margin-bottom: -0.2em;
+  background: var(--ps-fg);
+  animation: cmd-blink 1.06s steps(1, end) infinite;
 }
-.cmd-item-group {
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: rgba(150, 214, 204, 0.75);
+.cmd-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  opacity: 0;
 }
-.cmd-item-label { color: #f4f8fa; }
-.cmd-item-hint {
-  font-size: 11px;
-  color: rgba(232, 240, 244, 0.52);
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A run: the committed line, the answer under it, then the fresh prompt */
+.cmd-entry { margin-top: 1.4em; }
+.cmd-output { color: var(--ps-fg); }
+.cmd-progress { color: var(--ps-dim); }
+.cmd-progress-fill { color: var(--ps-cyan); }
+.cmd-promptline.is-after-output { margin-top: 0; }
+/* While a command types itself the cursor stays lit, as it does under real keystrokes */
+.cmd-cursor.is-typing { animation: none; }
+
+@media (max-width: 600px) {
+  .cmd-overlay { padding: 12px 10px; }
+  .cmd-window { font-size: 12.5px; }
+  .cmd-screen { padding: 8px 10px 12px; }
+  .cmd-winctl { display: none; }
+  /* The type column steps aside so names and definitions keep their room */
+  .cmd-row,
+  .cmd-table--actions .cmd-row { grid-template-columns: 16ch minmax(0, 1fr); }
+  .cmd-row .cmd-col-mode { display: none; }
+}
+@media (pointer: coarse) {
+  .cmd-item { padding-block: 5px; }
+}
+/* The dive veil (navigateSection.ts, travel): deep water over the page while a move it cannot
+   animate happens behind it. Driven by the Web Animations API; starts transparent. */
+.nav-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1700;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 45%, #04163a 0%, #020b1f 55%, #01040c 100%);
+}
+@keyframes cmd-fade { from { opacity: 0; } }
+@keyframes cmd-pop { from { opacity: 0; transform: translateY(6px); } }
+@keyframes cmd-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cmd-overlay, .cmd-window, .cmd-cursor { animation: none; }
 }
 
 /* ---------------------------------------------------------------------------

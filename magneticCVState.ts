@@ -6,6 +6,13 @@ export function parseMagneticCV(search: string) {
 
 export const magneticCV = typeof location !== 'undefined' && parseMagneticCV(location.search);
 
+/**
+ * Window event asking the Magnetic CV to travel to a chapter with its transition (detail: { id }).
+ * It is cancelable: the Magnetic CV cancels it when it takes the move, so the sender only falls
+ * back to its own navigation when the event comes back uncancelled.
+ */
+export const CV_TRAVEL_EVENT = 'cv:travel';
+
 /** The CV chapters isolated in reading order (Shanghai precedes them as chapter 0). */
 export const MAGNETIC_CHAPTERS = '#introduction, .cv-arch > section';
 
