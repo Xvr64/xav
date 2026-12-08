@@ -762,7 +762,9 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     sea = packSea(layoutSea(sections, window.innerHeight), view.ratio);
   };
 
-  if (gl && cells && screen) {
+  /** The ocean's textures and framebuffer: made with the context, and again if it comes back. */
+  const createResources = () => {
+    if (!gl || !cells || !screen) return;
     vao = gl.createVertexArray();
     cellTexture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, cellTexture);
@@ -783,7 +785,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       () => {}
     );
     glReady = true;
-  }
+  };
+  createResources();
 
   if (creation.active) {
     if (!gl || !glReady) finishCreation('webgl-unavailable');
@@ -807,7 +810,28 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     glReady = false;
     finishCreation('context-lost');
   };
+  // iOS Safari drops WebGL contexts in the background or under memory pressure; without this
+  // the ASCII water stayed on its CSS fallback until a reload. Everything made on the lost
+  // context is gone, so the ocean is rebuilt from the page's own behaviours: build() switches
+  // the living ocean off when a pass fails to link, and a pass that failed while the context
+  // was dying must not cost the visitor the flow, wake and sea states for the whole visit.
+  const onContextRestored = () => {
+    if (disposed || !gl || gl.isContextLost()) return;
+    Object.assign(fx, oceanEffects);
+    cells = wakeStep = screen = null;
+    wakeTextures.fill(null);
+    wakeFramebuffers.fill(null);
+    cellGrid.cols = cellGrid.rows = 0;
+    opening = null;
+    build();
+    createResources();
+    view.width = 0; // the next resize sees a new projection: cell texture and wake again
+    resizePending = true;
+    lastScroll = NaN;
+    schedule();
+  };
   canvas.addEventListener('webglcontextlost', onContextLost);
+  canvas.addEventListener('webglcontextrestored', onContextRestored);
 
   const measure = () => {
     geometry.journeyStart = globeScrollGeometry.start;
@@ -1280,6 +1304,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       motionQuery.removeEventListener('change', onMotion);
       arrival.listeners.delete(schedule);
       canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       opening?.destroy();
       if (gl) {
         if (atlas) gl.deleteTexture(atlas.texture);

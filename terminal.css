@@ -1314,7 +1314,11 @@ body {
 }
 @media (pointer: coarse) {
   .cmd-item { padding-block: 5px; }
+  /* The field is invisible (the prompt line draws the text), but below 16px iOS still zooms the
+     page when it takes focus */
+  .cmd-input { font-size: 16px; }
 }
+.cmd-window:focus { outline: none; }
 /* The dive veil (navigateSection.ts, travel): deep water over the page while a move it cannot
    animate happens behind it. Driven by the Web Animations API; starts transparent. */
 .nav-veil {

@@ -416,7 +416,7 @@ export default function App() {
                             href={item.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="work-link"
+                            className="work-link hit-44"
                           >
                             <BioWords text={item.urlLabel ?? item.url} /> <span aria-hidden="true" data-ascii-preserve>↗</span>
                           </a>
@@ -587,7 +587,7 @@ export default function App() {
             aria-labelledby="cv-preview-title"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={handleCvDialogKeyDown}
-            className="bg-[#F5F3EE] border border-[#171717] w-full max-w-4xl h-[88vh] flex flex-col shadow-2xl"
+            className="bg-[#F5F3EE] border border-[#171717] w-full max-w-4xl h-[88vh] max-h-full flex flex-col shadow-2xl"
           >
             <div className="px-4 sm:px-6 py-3.5 bg-[#171717] text-[#F5F3EE] flex justify-between items-center gap-3">
               <span id="cv-preview-title" className="font-mono text-xs truncate">{ORIGINAL_CV_FILENAME}</span>
