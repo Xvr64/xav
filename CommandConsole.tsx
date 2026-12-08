@@ -102,10 +102,13 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
   const [autoTyped, setAutoTyped] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const windowRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const promptRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const skipFocusReturnRef = useRef(false);
+  /** The console has been open: only then is there focus to hand back when it closes. */
+  const wasOpenRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   const clearTimers = () => {
@@ -144,14 +147,23 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
 
   useEffect(() => {
     if (open) {
+      wasOpenRef.current = true;
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQuery('');
       setCursor(0);
       setAutoTyped(null);
       setHistory([]);
       setHere(currentChapterId());
-      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+      // On touch the listing is used by tapping: focusing the field would raise Android's keyboard
+      // over it (iOS refuses a focus outside the tap anyway), so the window takes focus there and
+      // a tap on the screen still brings the keyboard up to type
+      const touch = window.matchMedia('(pointer: coarse)').matches;
+      requestAnimationFrame(() => (touch ? windowRef.current : inputRef.current)?.focus({ preventScroll: true }));
     } else {
+      // On the first render (closed) there is nothing to give back: focusing the ⌘K trigger
+      // then would take the page's focus at load (Space would open the console, not scroll)
+      if (!wasOpenRef.current) return;
+      wasOpenRef.current = false;
       clearTimers();
       const back = returnFocusRef.current;
       returnFocusRef.current = null;
@@ -393,7 +405,7 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
       }}
       onKeyDown={handleKeyDown}
     >
-      <div className="cmd-window" role="dialog" aria-modal="true" aria-label="Command console">
+      <div ref={windowRef} tabIndex={-1} className="cmd-window" role="dialog" aria-modal="true" aria-label="Command console">
         <div className="cmd-titlebar">
           <span className="cmd-title">
             <span className="cmd-title-icon" aria-hidden="true">&gt;_</span>
@@ -403,12 +415,20 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
             <span>─</span>
             <span>☐</span>
           </span>
-          <button type="button" className="cmd-close" onClick={onClose} aria-label="Close the console">
+          <button type="button" className="cmd-close hit-44" onClick={onClose} aria-label="Close the console">
             ✕
           </button>
         </div>
 
-        <div className="cmd-screen" onClick={() => inputRef.current?.focus({ preventScroll: true })}>
+        <div
+          className="cmd-screen"
+          onClick={(e) => {
+            // A tapped row runs and closes the console: raising the phone keyboard for it would
+            // only flash it over the listing while the command types itself
+            if ((e.target as Element).closest('.cmd-item')) return;
+            inputRef.current?.focus({ preventScroll: true });
+          }}
+        >
           <p className="cmd-line cmd-banner" aria-hidden="true">
             Xavier Hery · CV shell
             <br />

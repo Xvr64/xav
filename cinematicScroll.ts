@@ -711,7 +711,16 @@ export function mountCinematicScroll(
   const onNavigation = (e: Event) => {
     if (e.type !== 'click' || (e.target instanceof HTMLElement && e.target.closest('a[href]'))) cancel();
   };
-  const onVisibility = () => { if (play) play.last = performance.now(); };
+  const onVisibility = () => {
+    if (play) play.last = performance.now();
+    if (!document.hidden) return;
+    // A page sent to the background may never get the touchend of a finger that was down: the
+    // film's lock would then outlive it until the next tap. A hidden page holds no finger.
+    touchDown = false;
+    touchCaptured = false;
+    touchEligible = false;
+    if (ownership === 'draining' && !raf) releaseWhenCommitted();
+  };
   window.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   window.addEventListener('touchstart', onTouchStart, { passive: true });

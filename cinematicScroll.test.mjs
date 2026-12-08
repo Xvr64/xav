@@ -501,7 +501,7 @@ const prodStops = {
   earth: 0,
 };
 
-function prodBrowser(t, initialY = 0, geometry = prodStops) {
+function prodBrowser(t, initialY = 0, geometry = prodStops, coarse = false) {
   let now = 1000, next = 0, lockedY = null;
   const frames = new Map(), listeners = new Map(), mediaListeners = new Set();
   let glide = null;
@@ -523,7 +523,7 @@ function prodBrowser(t, initialY = 0, geometry = prodStops) {
   const win = {
     scrollY: initialY, innerHeight: 922,
     history: { scrollRestoration: 'auto' },
-    matchMedia: query => query.includes('coarse') ? { matches: false } : media,
+    matchMedia: query => query.includes('coarse') ? { matches: coarse } : media,
     scrollTo({top}) { glide = null; this.scrollY = Math.max(0, Math.round(top)); },
     addEventListener(kind, fn) { if (!listeners.has(kind)) listeners.set(kind, new Set()); listeners.get(kind).add(fn); },
     removeEventListener(kind, fn) { listeners.get(kind)?.delete(fn); },
@@ -774,3 +774,22 @@ test('regression: first small touchmove at Doha is captured before native pan be
 });
 
 
+
+test('mobile: a tab hidden while the finger is still down after a film ends never leaves the page locked', t => {
+  const b = prodBrowser(t, prodStops.y[0], prodStops, true);
+  const locked = () => document.documentElement.style.getPropertyValue('overflow-y') === 'hidden';
+  touchSwipe(b, 80);
+  assert.equal(b.isPlaying, true);
+  touchStart(b); // a finger goes down during the film and is still down when it ends
+  b.advance(prodStops.dur.reduce((a, d) => a + d, 0) * 1000 + 200);
+  assert.equal(b.isPlaying, false);
+  assert.equal(locked(), true, 'held while the finger is down');
+  // The app goes to the background: iOS may never deliver that finger's touchend
+  document.hidden = true;
+  b.emit('visibilitychange');
+  b.advance(100);
+  document.hidden = false;
+  b.emit('visibilitychange');
+  b.advance(100);
+  assert.equal(locked(), false, 'native scrolling is handed back');
+});

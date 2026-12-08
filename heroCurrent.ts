@@ -552,8 +552,25 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
     }, 80);
   };
 
+  // A phone's URL bar sliding in or out changes only innerHeight: the stage (100svh), its masks
+  // and particles stay as they are, so only the backing buffer follows the viewport, redrawn in
+  // the same task. Any other resize (width, density, stage height) measures everything again.
+  const onResize = () => {
+    const sameScene = ready && window.innerWidth === viewW
+      && Math.min(window.devicePixelRatio || 1, 2) === dpr
+      && Math.abs(stage.getBoundingClientRect().height - stageH) < 0.5;
+    if (!sameScene) { remeasure(); return; }
+    const ph = Math.round(window.innerHeight * dpr);
+    if (canvas.height === ph) return;
+    canvas.height = ph;
+    drawnT = NaN;
+    drewLast = false;
+    cancelAnimationFrame(frame);
+    renderHero();
+  };
+
   window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', remeasure);
+  window.addEventListener('resize', onResize);
   const observer = new ResizeObserver(remeasure);
   observer.observe(section);
   document.fonts?.addEventListener?.('loadingdone', remeasure);
@@ -570,7 +587,7 @@ export function createHeroCurrent(opts: HeroCurrentOptions): HeroCurrentHandle {
       cancelAnimationFrame(frame);
       window.clearTimeout(remeasureTimer);
       window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', remeasure);
+      window.removeEventListener('resize', onResize);
       observer.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', remeasure);
       for (const el of letters) el.style.opacity = '';
