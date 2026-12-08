@@ -107,6 +107,8 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
   const promptRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const skipFocusReturnRef = useRef(false);
+  /** The console has been open: only then is there focus to hand back when it closes. */
+  const wasOpenRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
   const clearTimers = () => {
@@ -145,6 +147,7 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
 
   useEffect(() => {
     if (open) {
+      wasOpenRef.current = true;
       returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQuery('');
       setCursor(0);
@@ -157,6 +160,10 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
       const touch = window.matchMedia('(pointer: coarse)').matches;
       requestAnimationFrame(() => (touch ? windowRef.current : inputRef.current)?.focus({ preventScroll: true }));
     } else {
+      // On the first render (closed) there is nothing to give back: focusing the ⌘K trigger
+      // then would take the page's focus at load (Space would open the console, not scroll)
+      if (!wasOpenRef.current) return;
+      wasOpenRef.current = false;
       clearTimers();
       const back = returnFocusRef.current;
       returnFocusRef.current = null;
@@ -408,12 +415,20 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
             <span>─</span>
             <span>☐</span>
           </span>
-          <button type="button" className="cmd-close" onClick={onClose} aria-label="Close the console">
+          <button type="button" className="cmd-close hit-44" onClick={onClose} aria-label="Close the console">
             ✕
           </button>
         </div>
 
-        <div className="cmd-screen" onClick={() => inputRef.current?.focus({ preventScroll: true })}>
+        <div
+          className="cmd-screen"
+          onClick={(e) => {
+            // A tapped row runs and closes the console: raising the phone keyboard for it would
+            // only flash it over the listing while the command types itself
+            if ((e.target as Element).closest('.cmd-item')) return;
+            inputRef.current?.focus({ preventScroll: true });
+          }}
+        >
           <p className="cmd-line cmd-banner" aria-hidden="true">
             Xavier Hery · CV shell
             <br />
