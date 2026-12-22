@@ -1489,6 +1489,19 @@ body {
 }
 .lantern-light.is-shown { opacity: 1; }
 
+/* The plankton that lights where something passes (plankton.ts), in the same water as the lantern */
+.plankton {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+@media print {
+  .plankton { display: none !important; }
+}
+
 .lantern-halo {
   position: absolute;
   left: 0;
