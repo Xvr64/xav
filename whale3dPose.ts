@@ -151,6 +151,9 @@ export interface Articulation {
   tailPitch?: number;
   flipperL: FlipperPose;
   flipperR: FlipperPose;
+  /** The head turned on the neck toward what the animal looks at (radians, + right / + up). */
+  headYaw?: number;
+  headPitch?: number;
   /** Extra pitch of the flukes on the peduncle (trailing edge down +), and their spanwise flex. */
   fluke: number;
   flukeFlex: number;
@@ -196,9 +199,9 @@ export function articulate(input: SwimInput): Articulation {
   const trim = Math.max(-0.5, Math.min(0.5, turn * 0.35 + bank * 0.25 + (input.rollRate ?? 0) * 0.28));
   const glide = 1 - Math.min(1, effort);
   const base = { sweep: 0.05 - 0.12 * glide, dihedral: 0.1 * glide - 0.04 * climb, twist: -0.06 * climb };
-  const lift = 0.13 * amplitude * beat;
-  const fold = 0.06 * amplitude * sway;
-  const feather = 0.09 * amplitude * sway;
+  const lift = 0.19 * amplitude * beat;
+  const fold = 0.09 * amplitude * sway;
+  const feather = 0.12 * amplitude * sway;
   // The flukes follow the tail stock a quarter beat behind (the whip of the stroke) and flex
   // across their span, the tips trailing the centre
   return {
@@ -227,11 +230,27 @@ export function blendArticulation(a: Articulation, b: Articulation, t: number): 
     bendPitch: mix(a.bendPitch, b.bendPitch),
     tailYaw: mix(a.tailYaw ?? a.bendYaw, b.tailYaw ?? b.bendYaw),
     tailPitch: mix(a.tailPitch ?? a.bendPitch, b.tailPitch ?? b.bendPitch),
+    headYaw: mix(a.headYaw ?? 0, b.headYaw ?? 0),
+    headPitch: mix(a.headPitch ?? 0, b.headPitch ?? 0),
     flipperL: fin(a.flipperL, b.flipperL),
     flipperR: fin(a.flipperR, b.flipperR),
     fluke: mix(a.fluke, b.fluke),
     flukeFlex: mix(a.flukeFlex, b.flukeFlex)
   };
+}
+
+/**
+ * What keeps a slow whale alive between two beats (`t` seconds, `amount` 0 … 1): the long flippers
+ * scull, each in its own time, as a humpback holds its balance with them; they never move in step
+ * with the flukes or with each other.
+ */
+export function scull(a: Articulation, i: number, t: number, amount: number): Articulation {
+  const fin = (f: FlipperPose, k: number): FlipperPose => ({
+    sweep: f.sweep + amount * (0.13 * Math.sin(t * 0.61 + k) + 0.05 * Math.sin(t * 1.13 + 2 * k)),
+    dihedral: f.dihedral + amount * (0.17 * Math.sin(t * 0.47 + 1.7 * k) + 0.06 * Math.sin(t * 0.97 + k)),
+    twist: f.twist + amount * 0.16 * Math.sin(t * 0.61 + k + 1.2)
+  });
+  return { ...a, flipperL: fin(a.flipperL, 0.4 + 2.6 * i), flipperR: fin(a.flipperR, 2.3 + 2.6 * i) };
 }
 
 const PIVOT_S = 0.38;
@@ -275,8 +294,11 @@ export function spineFrames(a: Articulation, outP: Float32Array, outQ: Float32Ar
     const lagWeight = rear * rear * (3 - 2 * rear);
     const yawBend = a.bendYaw + ((a.tailYaw ?? a.bendYaw) - a.bendYaw) * lagWeight;
     const pitchBend = a.bendPitch + ((a.tailPitch ?? a.bendPitch) - a.bendPitch) * lagWeight;
-    const yaw = yawBend * (s - PIVOT_S);
-    const pitch = -pitchBend * (s - PIVOT_S) + strokeAngle(a, s);
+    // The neck: the turn of the head builds from the shoulders to the eye and holds to the snout
+    const front = Math.max(0, Math.min(1, (PIVOT_S - s) / 0.24));
+    const neck = front * front * (3 - 2 * front);
+    const yaw = yawBend * (s - PIVOT_S) - (a.headYaw ?? 0) * neck;
+    const pitch = -pitchBend * (s - PIVOT_S) + strokeAngle(a, s) + (a.headPitch ?? 0) * neck;
     const q = qMul(qAxisAngle(Y_AXIS, yaw), qAxisAngle(X_AXIS, pitch));
     outQ.set(q, offset + i * 4);
     tan.push(qRotate(q, Z_AXIS));
@@ -306,7 +328,7 @@ export const flukeQuat = (a: Articulation): Quat => qAxisAngle(X_AXIS, a.fluke);
 /** Per-whale skinning inputs packed for the GPU: 3 texture rows of SPINE_NODES RGBA texels. */
 export const SKIN_ROWS = 3;
 /** The long pectoral tip trails the lift of the shoulder. Its root stays attached. */
-const flipperFlex = (a: Articulation) => -0.038 * a.amplitude * Math.cos(a.stroke + 0.9);
+const flipperFlex = (a: Articulation) => -0.06 * a.amplitude * Math.cos(a.stroke + 0.9);
 /**
  * Pack a pose into rows [positions, quaternions, extras] at `row`: the extras row holds the left
  * and right flipper quaternions, the fluke quaternion, then (flukeFlex, dissolve, flipperFlex, 0).
