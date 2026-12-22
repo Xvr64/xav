@@ -1249,6 +1249,9 @@ export class WhaleAsciiRenderer {
   clear() {
     if (this.lost) return;
     this.renderer.setRenderTarget(null);
+    // Set every time, as render() does: three's state after a restored context clears to opaque
+    // black, and with the whales given to the Profile's photos no render() follows to correct it
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear(true, true, true);
   }
 

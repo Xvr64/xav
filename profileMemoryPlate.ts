@@ -495,7 +495,10 @@ export async function prepareMemoryPlate(frame: HTMLElement): Promise<MemoryPlat
   const maskCanvas = document.createElement('canvas');
   maskCanvas.width = cols;
   maskCanvas.height = rows;
-  const maskCtx = maskCanvas.getContext('2d')!;
+  // Rewritten every frame of the waves, so it lives in memory (willReadFrequently), not on the GPU:
+  // there, Chrome's putImageData can meet glyphs its text atlas has not uploaded yet, and the whole
+  // GPU process then restarts, taking the ocean's and the whales' WebGL contexts with it.
+  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true })!;
   const maskData = maskCtx.createImageData(cols, rows);
   const buf = maskData.data;
 

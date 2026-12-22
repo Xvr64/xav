@@ -16,12 +16,12 @@ const compiled = ts.transpileModule(source.replace('(import.meta as any)', '({en
 }).outputText;
 
 function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects = {}) {
-  let painted = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
+  let painted = false, lost = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
   const linked = [], offsets = [];
   const whales = { presence: 1, spines: [new Float32Array(96), new Float32Array(96)] };
   let backingW = 300, backingH = 150;
   const frames = new Map(), observers = [], listeners = new Map();
-  const emit = name => { for (const cb of listeners.get(name) ?? []) cb(); };
+  const emit = (name, event) => { for (const cb of listeners.get(name) ?? []) cb(event); };
   const events = {
     addEventListener(name, cb) {
       if (!listeners.has(name)) listeners.set(name, new Set());
@@ -32,6 +32,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
   const gl = new Proxy({
     texImage2D() { allocations++; },
     drawArrays() { draws++; painted = true; },
+    isContextLost: () => lost,
     uniform1f(location, value) { if (location === 'uScrollPx') offsets.push(value); }
   }, { get(target, key) {
     if (key in target) return target[key];
@@ -39,7 +40,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     return () => ({});
   }});
   const canvas = {
-    ...events, clientWidth: width, clientHeight: height, dataset: {},
+    ...events, clientWidth: width, clientHeight: height, dataset: {}, style: {},
     getContext: () => gl,
     get width() { return backingW; },
     set width(v) { backingW = v; painted = false; clears++; },
@@ -79,6 +80,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
   t.after(() => handle.destroy());
   return {
     canvas, win, doc, emit, observers, linked, offsets, whales,
+    set lost(v) { lost = v; if (v) painted = false; },
     get painted() { return painted; }, get clears() { return clears; },
     get allocations() { return allocations; }, get draws() { return draws; },
     tick(ms = 16) {
@@ -228,4 +230,38 @@ test('wake: a third small pass runs only while a whale is moving the water', t =
   const after = b.draws;
   b.tick(40);
   assert.equal(b.draws - after, 2);
+});
+
+test('a lost context never shows the opaque canvas: hidden at once, back only with a new frame in it', t => {
+  const b = ocean(t, 880, 896, 1);
+  const hidden = () => b.canvas.style.visibility === 'hidden';
+  b.tick(); b.tick(40);
+  assert.equal(hidden(), false);
+
+  let prevented = 0;
+  b.lost = true;
+  b.emit('webglcontextlost', { preventDefault: () => prevented++ });
+  assert.equal(prevented, 1, 'without it the browser never restores the context');
+  assert.equal(hidden(), true, 'before the next paint');
+  const drawn = b.draws;
+  b.win.scrollY += 200; b.emit('scroll'); b.tick(40);
+  assert.equal(b.draws, drawn, 'nothing is drawn on a lost context');
+  assert.equal(hidden(), true);
+
+  b.lost = false;
+  b.emit('webglcontextrestored');
+  assert.equal(hidden(), true, 'the restored buffer is still empty');
+  b.tick(40);
+  assert.ok(b.painted && b.draws > drawn);
+  assert.equal(hidden(), false);
+});
+
+test('a context that is gone before its event arrives hides the canvas from the frame that finds it', t => {
+  const b = ocean(t, 390, 844, 3);
+  b.tick(); b.tick(40);
+  const drawn = b.draws;
+  b.lost = true;
+  b.tick(40);
+  assert.equal(b.draws, drawn);
+  assert.equal(b.canvas.style.visibility, 'hidden');
 });

@@ -385,6 +385,22 @@ test('a restored WebGL context lets the memory current go, so it is prepared and
   assert.ok(/!this\.currentWarm\) \{[\s\S]*?this\.prepareMemoryCurrent\(\);/.test(framed), 'on the Profile too, if the restore came after the Globe');
 });
 
+test('clearing the whales leaves the page visible, also after a restored context', () => {
+  const renderer = readFileSync(new URL('./whale3dRenderer.ts', import.meta.url), 'utf8');
+  const start = renderer.indexOf('  clear() {');
+  const body = renderer.slice(renderer.indexOf('{', start) + 1, renderer.indexOf('\n  }', start));
+  const clear = new Function(body.replace(/\r/g, ''));
+  // three's renderer state, new with each restored context, clears to opaque black (WebGLState)
+  const colour = { alpha: 1 };
+  let cleared = null;
+  const three = { setRenderTarget() {}, setClearColor: (_c, alpha) => { colour.alpha = alpha; }, clear: () => { cleared = colour.alpha; } };
+  clear.call({ lost: false, renderer: three });
+  assert.equal(cleared, 0, 'transparent');
+  cleared = null;
+  clear.call({ lost: true, renderer: three });
+  assert.equal(cleared, null, 'nothing on a lost context');
+});
+
 test('a lane shift moves the habitat sideways only, and none leaves the paths exactly as before', () => {
   const c = { ...composition(1440, 900), weight: 0.9, lanes: [{ x: 0.85, y: 0.6 }, { x: 0.15, y: 0.95 }] };
   const cam = ambientCamera(1440, 900);
