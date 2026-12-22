@@ -7,7 +7,7 @@ const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Applic
 export const SCRATCH = resolve('node_modules/.cache/fable-continuation');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch({ port = 9333, width = 1440, height = 900, profile = 'profile', fresh = false } = {}) {
+export async function launch({ port = 9333, width = 1440, height = 900, profile = 'profile', fresh = false, args = [] } = {}) {
   const dir = join(SCRATCH, profile);
   // Unique continuation profiles: preserve existing browser artifacts.
   mkdirSync(dir, { recursive: true });
@@ -15,7 +15,7 @@ export async function launch({ port = 9333, width = 1440, height = 900, profile 
     '--headless=new', '--use-angle=d3d11', '--enable-gpu', `--remote-debugging-port=${port}`,
     `--user-data-dir=${dir}`, `--window-size=${width},${height}`, '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...args, 'about:blank'
   ], { stdio: 'ignore', windowsHide: true });
   let targets;
   for (let i = 0; i < 60; i++) {

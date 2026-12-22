@@ -805,8 +805,17 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     });
   }
 
+  // The canvas is opaque: with nothing drawn in it, it could only cover the page. While its context
+  // is gone it steps aside, and the CSS water shows until the ocean has really drawn again (draw, below).
+  let concealed = false;
+  const conceal = (hidden: boolean) => {
+    if (concealed === hidden) return;
+    concealed = hidden;
+    canvas.style.visibility = hidden ? 'hidden' : '';
+  };
   const onContextLost = (event: Event) => {
     event.preventDefault();
+    conceal(true);
     glReady = false;
     finishCreation('context-lost');
   };
@@ -1029,6 +1038,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   /** `scroll` is the page; `lattice` is where the ocean's glyph lattice is (the page, plus the water's own momentum). */
   const draw = (scroll: number, lattice = scroll) => {
     if (!gl || !glReady || !cells || !screen || !atlas) return;
+    // The context can be gone a moment before its event arrives
+    if (gl.isContextLost()) { conceal(true); return; }
     sampleDepths(scroll);
     const cellH = view.cellCss * view.ratio;
     const cellW = cellH * 0.6;
@@ -1124,6 +1135,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       });
     }
     if (creation.active && !creation.ready) { gl.clearColor(.003,.006,.012,1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    // Back only with a frame in it, and only if the context lived through that frame
+    if (concealed && !gl.isContextLost()) conceal(false);
   };
 
   const frame = (now: number) => {
