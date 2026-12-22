@@ -238,14 +238,16 @@ uniform vec4 uOccluder;
 uniform float uOcclusion;
 uniform float uInvert;
 uniform float uCountershade;
-// The living eye (contactEye.ts): how open, the gaze, and how much of it is there (0 = the small
-// mark of every other scene, < 0 = that mark beside a living eye); its pupil; and its place on the skin (s, y, half-width) in body lengths
+// The living eye (whaleEye.ts): how open, the gaze, and how much of it is there (0 = a small mark);
+// its pupil; and its place on the skin (s, y, half-width) in body lengths
 uniform vec4 uEye;
 uniform float uPupil;
 uniform vec3 uEyeAt;
 // The visitor's light (view space) and its strength; its reach
 uniform vec4 uLamp;
 uniform float uLampReach;
+// Sunlight through the surface: strength, seconds
+uniform vec2 uCaustic;
 float sq(float v) { return v * v; }
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 // Smooth value noise in the whale's rest frame: anything it shapes is painted on the skin and
@@ -342,6 +344,14 @@ void main() {
   float mouth = smoothstep(0.35, 0.8, vMarks.x);
   float eye = smoothstep(0.35, 0.8, vMarks.y);
   float lampless = 0.0;
+  if (uCaustic.x > 0.0) {
+    // The surface focuses the sun into a net of light that stays in the water: the whale swims
+    // through it, and it runs over the back and the upper flank
+    vec2 q = vViewPos.xy * 5.0 + vec2(vViewPos.z * 2.0, 0.0);
+    q += 0.7 * vec2(sin(q.y * 1.7 + uCaustic.y * 0.9), sin(q.x * 1.3 - uCaustic.y * 0.7));
+    float net = max(1.0 - abs(sin(q.x * 1.5 + q.y * 0.6 + uCaustic.y * 0.5)), 1.0 - abs(sin(q.x * 0.8 - q.y * 1.3 - uCaustic.y * 0.4)));
+    ink *= 1.0 - 0.5 * uCaustic.x * net * net * net * net * net * net * clamp(wrap * 1.6 - 0.5, 0.0, 1.0);
+  }
   float depth = clamp((-vViewPos.z - uDepthRange.x) / max(1e-4, uDepthRange.y - uDepthRange.x), 0.0, 1.0);
   // A forming sphere hides what passes behind it
   float coverage = 1.0;
@@ -389,7 +399,12 @@ void main() {
     ball = mix(ball, (0.46 + 0.3 * fibre + 0.34 * exp(-sq((t - 0.25) / 0.2))) * mix(1.0, 0.6, smoothstep(0.75, 1.0, t)) * shade, iris);
     float glint = smoothstep(0.105, 0.075, length(g - vec2(-0.2, 0.2)));
     ball = mix(ball, 1.0, glint);
-    ink = mix(ink, mix(skin, ball, inside), here);
+    // On light water density is darkness: a pale ball, a dark pupil, the glint left open
+    float day = mix(0.06 + 0.2 * (1.0 - shade), 0.3 + 0.16 * fibre + 0.3 * smoothstep(0.7, 1.0, t), iris);
+    day = mix(day, 1.0, 1.0 - smoothstep(uPupil - 0.02, uPupil + 0.02, across)) * (1.0 - glint);
+    // The skin right around the lids stays pale, so the eye stands clear of the dark back
+    skin *= mix(1.0 - 0.75 * exp(-sq(out1 / 0.22)), 1.0, uInvert);
+    ink = mix(ink, mix(skin, mix(day, ball, uInvert), inside), here);
     eye = iris * inside * here * (1.0 - glint);
     // The rims of the lids are drawn as lines, along their own curve
     lidLine = here * (1.0 - inside) * exp(-sq((out1 - 0.05) / 0.045)) * smoothstep(0.28, 0.0, past);
@@ -399,8 +414,6 @@ void main() {
     // The ball takes the visitor's light less than the skin does; the pupil not at all
     lampless = inside * here * (1.0 - 0.35 * iris);
   }
-  // Beside a living eye the other animal keeps its small one, drawn as a ring
-  if (uEye.w < 0.0) { knob = max(knob, eye); eye = 0.0; }
   if (uLamp.w > 0.0) {
     // A lamp held in the water just off the skin: what faces it lights up, what turns away does not
     vec3 toLamp = uLamp.xyz - vViewPos;
@@ -658,6 +671,7 @@ uniform float uVeilField;
 uniform float uConsumed;
 // Light on the engraving (x, y, reach in device px, strength): the visitor's, and the eye's own
 uniform vec4 uGlow[2];
+uniform float uIrisGain;
 ${MEMORY_CELL_KEY}
 out vec4 outColor;
 void main() {
@@ -680,14 +694,14 @@ void main() {
   vec2 tile = vec2(mod(gi, uAtlasCols), floor(gi / uAtlasCols));
   float a = texelFetch(uAtlas, ivec2(tile * uTile + min(local, uTile - 1.0)), 0).a * min(1.0, c.g * uContrast) * uOpacity;
   a *= 1.0 - uFarFade * c.b;
-  // Light in the water makes the strokes it falls on brighter (contactEye.ts keeps it off the copy)
+  // Light in the water makes the strokes it falls on brighter (whaleEye.ts keeps it off the copy)
   float glow = 0.0;
   for (int i = 0; i < 2; i++) {
     vec2 away = (fc - uGlow[i].xy) / max(uGlow[i].z, 1.0);
     glow = max(glow, uGlow[i].w * exp(-dot(away, away)));
   }
   bool iris = c.a > 0.05 && c.a < 0.15;
-  a = min(1.0, a * (1.0 + (iris ? 1.6 : 1.9 * glow)));
+  a = min(1.0, a * (1.0 + (iris ? uIrisGain : 1.9 * glow)));
   if (uVeilAmount > 0.0) {
     float veil = texture(uVeil, fc / (uCell * vec2(textureSize(uVeil, 0)))).r * uVeilAmount;
     float behind = smoothstep(uVeilField, 1.0, veil);
@@ -700,7 +714,7 @@ void main() {
   col = mix(col, mix(col * 0.66, mix(col, vec3(1.0), 0.3), uInvert), strong * (1.0 - 0.6 * c.b));
   // The iris, amber as in the film's opening eye
   col = mix(col, vec3(0.86, 0.95, 1.0), 0.6 * glow);
-  if (iris) col = mix(vec3(0.72, 0.42, 0.15), vec3(1.0, 0.83, 0.5), smoothstep(0.45, 1.0, c.g));
+  if (iris) col = mix(mix(vec3(0.86, 0.46, 0.03), vec3(0.66, 0.28, 0.0), smoothstep(0.6, 1.0, c.g)), mix(vec3(0.72, 0.42, 0.15), vec3(1.0, 0.83, 0.5), smoothstep(0.45, 1.0, c.g)), uInvert);
   outColor = vec4(col * a, a);
 }
 `;
@@ -849,7 +863,8 @@ export class WhaleAsciiRenderer {
           uPupil: { value: 0.25 },
           uEyeAt: { value: new THREE.Vector3(EYE_S, eyeY(), 0.062) },
           uLamp: { value: new THREE.Vector4() },
-          uLampReach: { value: 1 }
+          uLampReach: { value: 1 },
+          uCaustic: { value: new THREE.Vector2() }
         }
       });
       const mesh = new THREE.Mesh(geometry, material);
@@ -926,7 +941,8 @@ export class WhaleAsciiRenderer {
         uVeilKeep: { value: new THREE.Vector2(VEIL_KEEP_TONE, VEIL_KEEP_LINE) },
         uVeilField: { value: FIELD_DEPTH },
         uConsumed: { value: 0 },
-        uGlow: { value: [new THREE.Vector4(), new THREE.Vector4()] }
+        uGlow: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uIrisGain: { value: 1.6 }
       }
     });
     this.rawMaterial = new THREE.ShaderMaterial({
@@ -991,15 +1007,24 @@ export class WhaleAsciiRenderer {
     w.material.uniforms.uDissolve.value = state.dissolve;
   }
 
-  /** The living eye of whale `i` (contactEye.ts), `half` body lengths wide each side; amount 0 leaves the small mark of every other scene. */
-  setEye(i: number, eye: { open: number; gx: number; gy: number; pupil: number }, amount: number, half: number) {
-    this.whales.forEach((w, k) => {
-      const u = w.material.uniforms;
-      u.uEye.value.set(eye.open, eye.gx, eye.gy, k === i ? amount : amount > 0 ? -1 : 0);
-      u.uPupil.value = eye.pupil;
-      u.uEyeAt.value.z = half;
-    });
-    this.cellMaterial.uniforms.uEyeLive.value = amount > 0 ? 1 : 0;
+  /** The living eye of whale `i` (whaleEye.ts), `half` body lengths wide each side. */
+  setEye(i: number, eye: { open: number; gx: number; gy: number; pupil: number }, half: number) {
+    const u = this.whales[i]?.material.uniforms;
+    if (!u) return;
+    u.uEye.value.set(eye.open, eye.gx, eye.gy, 1);
+    u.uPupil.value = eye.pupil;
+    u.uEyeAt.value.z = half;
+    this.cellMaterial.uniforms.uEyeLive.value = 1;
+  }
+
+  /** How brightly the irises stand out of the engraving. */
+  setIrisGain(gain: number) {
+    this.compositeMaterial.uniforms.uIrisGain.value = gain;
+  }
+
+  /** Sunlight through the surface, playing over the whales' backs. */
+  setCaustics(amount: number, seconds: number) {
+    for (const w of this.whales) w.material.uniforms.uCaustic.value.set(amount, seconds);
   }
 
   /** Brighten the engraving around (x, y) CSS px: light 0 is the visitor's, 1 the eye's own. */
