@@ -1480,7 +1480,9 @@ body {
   pointer-events: none;
   overflow: hidden;
   contain: strict;
-  opacity: 0;
+  /* Hidden, but never exactly 0: at 0 the browser prepares nothing, and the first move of the
+     cursor then waited up to a second for the GPU to draw the light for the first time */
+  opacity: 0.004;
   transition: opacity 0.25s ease;
   /* Between the ocean canvases (z 0–1) and the page content (z 10): it lights the water, never the type */
   z-index: 5;
@@ -1510,7 +1512,7 @@ body {
     rgba(150, 214, 204, 0.07) 40%,
     rgba(150, 214, 204, 0) 68%
   );
-  opacity: var(--lantern-glow, 0);
+  opacity: max(var(--lantern-glow, 0), 0.004);
   scale: var(--lantern-glow-scale, 1);
   transition: opacity 0.3s ease;
 }

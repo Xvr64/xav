@@ -47,7 +47,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   const vw = () => Math.max(1, innerWidth || 1);
   const vh = () => Math.max(1, innerHeight || 1);
   // Contact: one whale comes to look at the visitor (contactEye.ts)
-  const contactEye = createContactEye(host, {
+  const contactEye = createContactEye({
     settled: () => (whaleStretches.get('contact')?.weight ?? 0) > 0.6 && (!passage.destination || passage.destination.id === 'contact'),
     reduced
   });
@@ -370,10 +370,20 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     ambientWhalesLive.presence = passageSample ? presence * passageOpacity : presence * (1 - memoryWater.consumed / 8);
     // Keep whales unbroken across the viewport (no localized rectangular cutouts behind text)
     ascii.setVeil(null);
+    // The eye and the light are part of the engraving: they are set before it is drawn
+    cam.updateMatrixWorld();
+    const eyeAt = new THREE.Vector3(...eyeOf(current[0])).project(cam);
+    const ex = (eyeAt.x + 1) * vw() / 2, ey = (1 - eyeAt.y) * vh() / 2;
+    contactEye.look(ex, ey, portrait.length * portrait.half, portrait.rise, now, vw());
+    const eye = contactEye.state();
+    ascii.setEye(0, eye, Math.max(0, Math.min(1, (beside - 0.35) / 0.45)), portrait.half);
+    ascii.setGlow(1, ex, ey, portrait.length * portrait.half * 1.5, 0.42 * eye.open);
+    const reach = Math.min(210, vw() * 0.34);
+    const lamp = contactEye.light(ink > 0.5 && !whalePassage.active, ex, ey, portrait.length, reach, readingZones.read(), now);
+    ascii.setLamp(lamp.x, lamp.y, lamp.amount, reach / frame.px);
+    ascii.setGlow(0, lamp.x, lamp.y, reach * 0.9, 0.8 * lamp.amount);
     ascii.render(false, true);
     publishSpines();
-    const eyeAt = new THREE.Vector3(...eyeOf(current[0])).project(cam);
-    contactEye.draw((eyeAt.x + 1) * vw() / 2, (1 - eyeAt.y) * vh() / 2, portrait.half, portrait.rise, presence, now, vw());
     if (reduced() && whalePassage.active) whaleSpinesStage.refresh?.();
   };
   const frame = (now: number) => {
@@ -392,7 +402,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     if (draw) {
       const start = performance.now();
       if (hiddenByJourney || hiddenByIntro || consumed) {
-        ascii.clear(); contactEye.hide(); ambientWhalesLive.presence = 0;
+        ascii.clear(); ambientWhalesLive.presence = 0;
       } else drawAmbient(dt);
       // From the Globe on, the Profile is next: its memory current's program starts linking now,
       // off the main thread, rather than on the frame the Profile arrives (once; draws nothing)
@@ -418,7 +428,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   arrival.listeners.add(schedule);
   creation.listeners.add(schedule);
   const ro = new ResizeObserver(schedule); ro.observe(document.body);
-  document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); contactEye.refit(); schedule(); } });
+  document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); schedule(); } });
   if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
     const win = window as unknown as Record<string, unknown>;
     const api = {
