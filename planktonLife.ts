@@ -4,7 +4,7 @@
 export const CELL_W = 9;
 export const CELL_H = 12;
 export const SHARE = 0.42;
-export const CAPACITY = 900;
+export const CAPACITY = 1100;
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const smooth = (a: number, b: number, v: number) => {
@@ -32,37 +32,45 @@ export function glowAt(age: number, tau: number): number {
 /** How strongly water moving at `speed` (CSS px/s) wakes what it touches: nothing at a drift, all of it at a stroke. */
 export const stirOf = (speed: number) => (Number.isFinite(speed) ? smooth(14, 420, speed) ** 0.7 : 0);
 
-/** The lit plankters: a fixed pool, the oldest light giving way when it is full. */
+/** A cell as one number (the lattice is far narrower than this many columns). */
+const keyOf = (col: number, row: number) => row * 65536 + col;
+
+/** The lit plankters: a fixed pool, an old light giving way when it is full. */
 export function createPlankton(capacity = CAPACITY, random: () => number = Math.random) {
   const col = new Int32Array(capacity), row = new Int32Array(capacity);
   const born = new Float64Array(capacity), tau = new Float32Array(capacity), power = new Float32Array(capacity);
-  const pushX = new Float32Array(capacity), pushY = new Float32Array(capacity), open = new Float32Array(capacity);
-  const slots = new Map<string, number>();
-  let count = 0, turn = 0;
+  const pushX = new Float32Array(capacity), pushY = new Float32Array(capacity), open = new Float32Array(capacity), crowd = new Uint8Array(capacity);
+  const slots = new Map<number, number>();
+  let count = 0, turn = 0, next = 0, crowded = 0;
 
   const drop = (i: number) => {
-    slots.delete(`${col[i]},${row[i]}`);
+    slots.delete(keyOf(col[i], row[i]));
+    crowded -= crowd[i];
     const last = --count;
     if (i === last) return;
-    for (const a of [col, row, born, tau, power, pushX, pushY, open]) a[i] = a[last];
-    slots.set(`${col[i]},${row[i]}`, i);
+    for (const a of [col, row, born, tau, power, pushX, pushY, open, crowd]) a[i] = a[last];
+    slots.set(keyOf(col[i], row[i]), i);
   };
-  const wake = (c: number, r: number, now: number, amount: number, vx: number, vy: number, linger: number) => {
-    const key = `${c},${r}`;
+  const wake = (c: number, r: number, now: number, amount: number, vx: number, vy: number, linger: number, ofCrowd = 0) => {
+    const key = keyOf(c, r);
     let i = slots.get(key);
     if (i !== undefined) {
       // Still bright: it cannot flash again until it has mostly gone out
       if (power[i] * glowAt(now - born[i], tau[i]) > 0.34 * amount) return;
     } else {
       if (count >= capacity) {
-        let oldest = 0;
-        for (let k = 1; k < count; k++) if (born[k] < born[oldest]) oldest = k;
+        // The oldest of the next few in turn, not of the whole pool: this runs for many lights a frame
+        let oldest = next % count;
+        for (let k = 0; k < 8; k++) if (born[(next + k) % count] < born[oldest]) oldest = (next + k) % count;
+        next += 8;
         drop(oldest);
       }
       i = count++;
-      col[i] = c; row[i] = r;
+      col[i] = c; row[i] = r; crowd[i] = 0;
       slots.set(key, i);
     }
+    crowded += ofCrowd - crowd[i];
+    crowd[i] = ofCrowd;
     born[i] = now;
     power[i] = amount * (0.55 + 0.45 * cellHash(c, r, 2));
     // Most go out within a second; a few linger, and those draw the trail
@@ -76,21 +84,25 @@ export function createPlankton(capacity = CAPACITY, random: () => number = Math.
     get count() { return count; },
     /**
      * Water moving through a disc at (x, y) of the page for `dt` seconds. `inner` leaves its middle
-     * dark (0: a full disc), for a body whose own drawing fills it; `linger` makes the lights last longer.
+     * dark (0: a full disc), for a body whose own drawing fills it; `linger` makes the lights last longer,
+     * and `room` below 1 is the share of the pool that all such movers may fill together: the
+     * fuller it is the fewer they light, so theirs stay spread along the way instead of spent at once,
+     * and the rest of the pool stays free for the others.
      */
-    stir(x: number, y: number, radius: number, vx: number, vy: number, now: number, dt: number, gain = 1, inner = 0, linger = 1) {
+    stir(x: number, y: number, radius: number, vx: number, vy: number, now: number, dt: number, gain = 1, inner = 0, linger = 1, room = 1) {
       const s = stirOf(Math.hypot(vx, vy)) * Math.min(1, gain);
-      if (s < 0.03 || !(radius > 0) || !Number.isFinite(x + y)) return;
+      if (s < 0.03 || (room < 1 && crowded >= capacity * room) || !(radius > 0) || !Number.isFinite(x + y)) return;
       // Only the few that may light this instant are drawn by lot, never every cell of the disc: a
       // whale's flank covers thousands of cells and wakes a handful of them a frame
       const cells = (Math.PI * radius * radius * (1 - inner * inner)) / (CELL_W * CELL_H);
-      const due = cells * (1 - Math.exp(-s * Math.max(1, gain) * 16 * dt));
+      const free = room < 1 ? Math.max(0, 1 - crowded / (capacity * room)) : 1;
+      const due = free * cells * (1 - Math.exp(-s * Math.max(1, gain) * 16 * dt));
       for (let left = Math.floor(due + random()); left > 0; left--) {
         const d = Math.sqrt(inner * inner + (1 - inner * inner) * random()), a = 2 * Math.PI * random();
         const near = inner > 0 ? 1 - smooth(inner, 1, d) : 1 - d * d;
         if (random() >= near) continue;
         const c = Math.floor((x + Math.cos(a) * d * radius) / CELL_W), r = Math.floor((y + Math.sin(a) * d * radius) / CELL_H);
-        if (cellHash(c, r) < SHARE) wake(c, r, now, 0.35 + 0.65 * s * near, vx, vy, linger);
+        if (cellHash(c, r) < SHARE) wake(c, r, now, 0.35 + 0.65 * s * near, vx, vy, linger, room < 1 ? 1 : 0);
       }
     },
     /** One plankter lights by itself. */
@@ -113,6 +125,6 @@ export function createPlankton(capacity = CAPACITY, random: () => number = Math.
         draw(x, y, light * open[i], cellHash(col[i], row[i], 4), age / tau[i]);
       }
     },
-    clear() { count = 0; slots.clear(); }
+    clear() { count = crowded = 0; slots.clear(); }
   };
 }

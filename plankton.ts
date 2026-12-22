@@ -153,7 +153,7 @@ export function mountPlankton(): () => void {
   canvas.className = 'plankton';
   canvas.setAttribute('aria-hidden', 'true');
   canvas.width = canvas.height = 1;
-  const capacity = innerWidth < 768 ? 460 : CAPACITY;
+  const capacity = innerWidth < 768 ? 560 : CAPACITY;
   const lights = createLights(canvas, capacity);
   if (!lights) return () => {};
   document.body.appendChild(canvas);
@@ -190,11 +190,11 @@ export function mountPlankton(): () => void {
         nodes[k] = x; nodes[k + 1] = y;
         if (!(presence > 0.2) || !Number.isFinite(x + y + px + py + length)) continue;
         const dx = x - px, dy = y - py;
-        if (Math.hypot(dx, dy) > innerHeight * 0.3 || y < -80 || y > innerHeight + 80) continue;
+        if (Math.hypot(dx, dy) > innerHeight * 0.3 || x < -80 || x > innerWidth + 80 || y < -80 || y > innerHeight + 80) continue;
         const flukes = n > 42, s = n / 47;
         const radius = length * (flukes ? 0.13 : halfWidthAt(s) + 0.035);
         // An animal this size moves a great deal of water at a speed that looks slow
-        life.stir(x, y + scrollY, radius, (dx / dt) * 3.2, ((dy + scrolled) / dt) * 3.2, now, dt, presence * (flukes ? 0.8 : 0.2 + 0.22 * s), flukes ? 0 : 0.62);
+        life.stir(x, y + scrollY, radius, (dx / dt) * 3.2, (dy * 3.2 + scrolled) / dt, now, dt, presence * (flukes ? 1 : 0.2 + 0.22 * s), flukes ? 0 : 0.62, flukes ? 1.5 : 1, 0.6);
       }
     });
   };

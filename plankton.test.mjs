@@ -59,6 +59,20 @@ test('lights go out by themselves, never outgrow the pool, and none is lost or d
   lit(life, 30);
   assert.equal(life.count, 0);
 });
+test('the whales leave room in the pool for the visitor\'s own trail', () => {
+  const life = createPlankton(200, lot());
+  for (let i = 0; i < 60; i++) life.stir(500 + i * 3, 400, 160, 2000, 0, 1 + i / 60, 1 / 60, 0.8, 0, 1, 0.72);
+  assert.ok(life.count > 90 && life.count < 200, `${life.count}`);
+  const before = life.count;
+  for (let i = 0; i < 10; i++) life.stir(1400, 400, 46, 900, 0, 2 + i / 60, 1 / 60, 1.9, 0, 1.5);
+  assert.ok(life.count > before);
+  // And the other way round: a pool full of the visitor's trail still lets the whales light theirs
+  const own = createPlankton(200, lot());
+  for (let i = 0; i < 80; i++) own.stir(100 + i * 12, 400, 46, 900, 0, 1 + i / 60, 1 / 60, 1.9, 0, 1.5);
+  assert.equal(own.count, 200);
+  own.stir(5000, 400, 160, 2000, 0, 2.4, 1 / 60, 0.8, 0, 1, 0.72);
+  assert.ok(lit(own, 2.5).some((p) => p.x > 4000));
+});
 test('over a line of copy the light is out', () => {
   const life = createPlankton(900, lot());
   life.stir(400, 300, 46, 600, 0, 1, 1 / 60);
