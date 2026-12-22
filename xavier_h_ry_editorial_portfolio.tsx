@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, X, Check } from 'lucide-react';
 import { AsciiText, useEditorialScroll } from './TerminalEditorial';
 import { mountLanternCursor } from './lanternCursor';
+import { mountPlankton } from './plankton';
 import { CV_DATA, CV_PDF_URL } from './cvData';
 import { ReadingZoneTracker } from './ReadingZoneTracker';
 import { SectionIndex } from './SectionIndex';
@@ -158,6 +159,7 @@ export default function App() {
   React.useLayoutEffect(() => magneticCV ? mountMagneticCV() : undefined, []);
   useEditorialScroll();
   useEffect(() => mountLanternCursor(), []);
+  useEffect(() => mountPlankton(), []);
 
   const [cvModalOpen, setCvModalOpen] = useState<boolean>(false);
   const [consoleOpen, setConsoleOpen] = useState<boolean>(false);

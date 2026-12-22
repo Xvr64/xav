@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AmbientWhaleLayer } from './AmbientWhaleLayer';
+import { setPlanktonDepth } from './plankton';
 import { setSoundDepth } from './decodeAudio';
 import { waterShade } from './terminalMotion';
 import { applyAbyssPalette, applyAbyssWash, abyssPaletteScoped, globeScrollGeometry, inkMixFromAbyss, releaseAbyssPalette } from './abyssPalette';
@@ -85,6 +86,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       if (!isFocus && abyss !== lastWashAbyss) {
         lastWashAbyss = abyss;
         applyAbyssWash(abyss);
+        setPlanktonDepth(abyss);
       }
       const rawDepth = Math.max(0, Math.min(1, window.scrollY / docScrollable));
       setSoundDepth(Math.max(abyss, rawDepth * 0.4));

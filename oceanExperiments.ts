@@ -1,10 +1,11 @@
 /**
- * THE LIVING OCEAN — four behaviours of the water, each on its own switch.
+ * THE LIVING OCEAN — five behaviours of the water, each on its own switch.
  *
  *   inertia  the water keeps a little of the scroll's momentum when the page stops (waterInertia.ts)
  *   flow     glyphs take the direction of the current they sit in (asciiOcean.ts)
  *   wake     the whales move the water they swim through, and it remembers for a moment (oceanWake.ts)
  *   sea      each section of the CV lies in its own sea state (seaState.ts)
+ *   plankton what moves through the dark water lights it for a moment (plankton.ts)
  *
  * `OCEAN_EFFECT_DEFAULTS` is what the site ships. The address bar overrides it, on the live site
  * as well as in development, so the new water can be set beside the old on any device:
@@ -17,14 +18,14 @@
  *
  * Unknown names are ignored, so a typo in a link never breaks the page.
  */
-export type OceanEffect = 'inertia' | 'flow' | 'wake' | 'sea';
+export type OceanEffect = 'inertia' | 'flow' | 'wake' | 'sea' | 'plankton';
 export type OceanEffects = Record<OceanEffect, boolean>;
 
-export const OCEAN_EFFECTS: readonly OceanEffect[] = ['inertia', 'flow', 'wake', 'sea'];
+export const OCEAN_EFFECTS: readonly OceanEffect[] = ['inertia', 'flow', 'wake', 'sea', 'plankton'];
 
 // Global stroke bands and section-wide texture changes are opt-in comparisons only.
 // ?ocean=wake isolates the whale disturbance; ?ocean=-wake keeps only gentle inertia.
-export const OCEAN_EFFECT_DEFAULTS: OceanEffects = { inertia: true, flow: false, wake: true, sea: false };
+export const OCEAN_EFFECT_DEFAULTS: OceanEffects = { inertia: true, flow: false, wake: true, sea: false, plankton: true };
 
 const isEffect = (name: string): name is OceanEffect => (OCEAN_EFFECTS as readonly string[]).includes(name);
 

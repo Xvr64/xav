@@ -9,16 +9,16 @@ import { CV_SECTIONS } from './sections.ts';
 // --- The switches ---------------------------------------------------------------------------
 
 test('the shipped ocean preserves inertia and whale wakes without global stroke bands or sea changes', () => {
-  assert.deepEqual(OCEAN_EFFECT_DEFAULTS, { inertia: true, flow: false, wake: true, sea: false });
+  assert.deepEqual(OCEAN_EFFECT_DEFAULTS, { inertia: true, flow: false, wake: true, sea: false, plankton: true });
   for (const search of ['', '?other=1', '?ocean=', '?ocean=nonsense', '?ocean=nonsense,stuff']) {
     assert.deepEqual(parseOceanEffects(search), OCEAN_EFFECT_DEFAULTS);
   }
 });
 
 test('each behaviour can be compared alone, together, or taken out, from the address bar', () => {
-  const none = { inertia: false, flow: false, wake: false, sea: false };
+  const none = { inertia: false, flow: false, wake: false, sea: false, plankton: false };
   for (const word of ['none', 'original', 'off', 'ORIGINAL']) assert.deepEqual(parseOceanEffects(`?ocean=${word}`), none);
-  assert.deepEqual(parseOceanEffects('?ocean=all', none), { inertia: true, flow: true, wake: true, sea: true });
+  assert.deepEqual(parseOceanEffects('?ocean=all', none), { inertia: true, flow: true, wake: true, sea: true, plankton: true });
   for (const effect of OCEAN_EFFECTS) assert.deepEqual(parseOceanEffects(`?ocean=${effect}`), { ...none, [effect]: true });
   assert.deepEqual(parseOceanEffects('?ocean=inertia,flow'), { ...none, inertia: true, flow: true });
   // A typo beside a real name does not disturb the real name
