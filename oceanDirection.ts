@@ -21,6 +21,22 @@ export const DEEP_READING_RECESSION = 0.46;
 export const whaleStrength = (weight: number, ink: number): number =>
   1 - (0.06 + DEEP_READING_RECESSION * Math.max(0, Math.min(1, ink))) * Math.max(0, Math.min(1, weight));
 
+/**
+ * How much further a whale steps back while its body lies over small print (dates, places, the
+ * Globe's caption): thin 13 px lines the engraving would otherwise break up. The whole animal
+ * recedes, evenly, and returns in open water: never a cutout around the words. More on the pale
+ * surface, where nothing else quiets it; a little in the deep, where DEEP_READING_RECESSION has
+ * already done most of it. `cover` is 0 (clear) .. 1 (over small print), eased by the runtime.
+ */
+export const SMALL_PRINT_RECESSION = { surface: 0.55, abyss: 0.2 };
+export const smallPrintStrength = (cover: number, ink: number): number => {
+  const c = Math.max(0, Math.min(1, cover)), k = Math.max(0, Math.min(1, ink));
+  return 1 - c * (SMALL_PRINT_RECESSION.surface + (SMALL_PRINT_RECESSION.abyss - SMALL_PRINT_RECESSION.surface) * k);
+};
+/** Tallest line box that counts as small print, and how much of the Globe caption's box is copy (px). */
+export const SMALL_PRINT_MAX_HEIGHT = 26;
+export const GLOBE_CAPTION_COPY_WIDTH = 260;
+
 /** Viewport line boxes of the page's reading text, shared by the fluid clear map and the whales. */
 export const readingZones: { read: () => readonly { left: number; top: number; width: number; height: number; field?: boolean }[] } = {
   read: () => []

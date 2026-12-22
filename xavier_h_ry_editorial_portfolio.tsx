@@ -450,7 +450,7 @@ export default function App() {
             <div className="lang-list">
               {CV_DATA.languages.map((lang, idx) => (
                 <RevealBlock key={lang.id} delayMs={idx * 60} className="lang-row ed-grid">
-                  <h3 className="lang-name display">
+                  <h3 className="lang-name display" data-native={lang.native?.text} data-native-lang={lang.native?.lang}>
                     <BioWords text={lang.language} />
                   </h3>
                   <p className="lang-level meta">

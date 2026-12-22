@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CV_DATA } from './cvData';
-import { CV_SECTIONS } from './sections';
+import { GAUGE_SECTIONS } from './DepthGauge';
 import { navigateToSection } from './navigateSection';
 import {
   decodeSoundEnabled,
@@ -197,7 +197,7 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
         run: () => navigateToSection(id, { travel: true })
       };
     };
-    const chapters = [chapter('home', 'Cover', 0), ...CV_SECTIONS.map((s, i) => chapter(s.id, s.label, i + 1))];
+    const chapters = [chapter('home', 'Cover', 0), ...GAUGE_SECTIONS.map((s, i) => chapter(s.id, s.label, i + 1))];
     const action = (
       id: string,
       name: string,

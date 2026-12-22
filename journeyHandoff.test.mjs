@@ -31,16 +31,16 @@ test('the destination never emerges before it can be drawn, then emerges smoothl
   assert.equal(handoffReveal(5000), 1);
 });
 
-test('the handoff is the original choreography at 5x: about 5.2 to 6.6 s when the destination is ready', () => {
-  assert.equal(HANDOFF_PACE, 5);
+test('the handoff is the original choreography at 3.5x: under 4 s when the destination is ready', () => {
+  assert.equal(HANDOFF_PACE, 3.5);
   // Every moment scales together: the order of events is exactly the original's
-  assert.equal(HANDOFF.revealAfter, 1200);
-  assert.equal(HANDOFF.reveal, 4100);
-  assert.equal(HANDOFF.scramble, 750);
+  assert.equal(HANDOFF.revealAfter, 840);
+  assert.equal(HANDOFF.reveal, 2870);
+  assert.equal(HANDOFF.scramble, 525);
   beginHandoff('direct', 1);
   tickHandoff(1 + HANDOFF.revealAfter, true);
   const done = handoff.revealAt + HANDOFF.reveal - 1;
-  assert.ok(done >= 5200 && done <= 6600, `${done} ms`);
+  assert.ok(done >= 3600 && done <= 4000, `${done} ms`);
   const lastLetter = HANDOFF.chosenTo + HANDOFF.scramble + HANDOFF.flowMax;
   assert.ok(lastLetter <= done + 200, `last letter lands at ${lastLetter} ms`);
   endHandoff();

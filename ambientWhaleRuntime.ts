@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { memoryWater } from './profileMemoryTimeline';
 import { WHALE_LOOK, WhaleAsciiRenderer, type WhaleState } from './whale3dRenderer';
-import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleSpinesStage, whaleStage, whaleStrength } from './oceanDirection';
+import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleSpinesStage, whaleStage, whaleStretches, whaleStrength, smallPrintStrength, GLOBE_CAPTION_COPY_WIDTH, SMALL_PRINT_MAX_HEIGHT } from './oceanDirection';
 import { LANE_PROBES, LANE_SHIFT_MAX, ambientCamera, laneShiftRate, newTravel, noteScrollIntent, projectedBounds, sampleAmbientWhale, sideLanesFit, stepTravel, type AmbientComposition } from './ambientWhaleScene';
 import { samplePassageWhales } from './whalePassageScene';
-import { qRotate, skinFrames, type Quat } from './whale3dPose';
-import type { V3 } from './whale3dAnatomy';
+import { qFromBasis, qRotate, skinFrames, type Quat } from './whale3dPose';
+import { EYE_S, SPINE_NODES, eyeY, halfWidthAt, type V3 } from './whale3dAnatomy';
+import { createContactEye, eyePortrait } from './contactEye';
+import { passage } from './magneticCVState';
 import { globeScrollGeometry, inkMixFromAbyss } from './abyssPalette';
 import { waterShade } from './terminalMotion';
 import { creation, arrivalOffset, easeRange, WHALES_ARRIVE_AT, CAMERA_SETTLE_AT, WHALE_FADE_SPAN } from './creationTimeline';
@@ -44,10 +46,25 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   const reduced = () => motion.matches || forceReduced;
   const vw = () => Math.max(1, innerWidth || 1);
   const vh = () => Math.max(1, innerHeight || 1);
+  // Contact: one whale comes to look at the visitor (contactEye.ts)
+  const contactEye = createContactEye(host, {
+    settled: () => (whaleStretches.get('contact')?.weight ?? 0) > 0.6 && (!passage.destination || passage.destination.id === 'contact'),
+    reduced
+  });
+  /** The eye's place on whale 0's skin, in the world. */
+  const eyeOf = (w: WhaleState): V3 => {
+    const f = skinFrames(w.articulation), at = EYE_S * (SPINE_NODES - 1), n = Math.floor(at), t = at - n;
+    const spine = [0, 1, 2].map(k => f.p[n * 4 + k] + (f.p[n * 4 + 4 + k] - f.p[n * 4 + k]) * t);
+    const side = qRotate([f.q[n * 4], f.q[n * 4 + 1], f.q[n * 4 + 2], f.q[n * 4 + 3]], [-halfWidthAt(EYE_S) * 0.96, eyeY(), 0]);
+    const p = qRotate(w.quaternion, [0, 1, 2].map(k => (spine[k] + side[k]) * w.scale) as V3);
+    return [p[0] + w.position[0], p[1] + w.position[1], p[2] + w.position[2]];
+  };
   const avoid = [0, 0];
   const laneShift = [0, 0];
   /** Share of each torso's box covered by copy at the last composition (QA reads it). */
   const torsoCover = [0, 0];
+  /** How much the whales lie over small print now, eased (smallPrintStrength). */
+  let smallPrint = 0;
   let laneBias = true;
   const composition: AmbientComposition = { width: vw(), height: vh(), scroll: 0, weight: finite(whaleDirection.weight, 0), lanes: whaleDirection.lanes.map(l => ({ ...l })), surfaceY: whaleDirection.surfaceY, avoid, laneShift };
   /** Share of a screen box covered by reading text (line boxes, capped at 1). */
@@ -120,6 +137,26 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
         : finite(laneShift[i] * Math.exp(-dt / 2.5), 0);
     }
   };
+  /** Whether either body lies over a line of small print (spine nodes with the body's own girth). */
+  const overSmallPrint = (): boolean => {
+    const girth = 0.1 * ambientCamera(vw(), vh()).px;
+    const touches = (left: number, top: number, width: number, height: number) => {
+      for (const sp of ambientWhalesLive.spines) for (let n = 3; n <= 45; n += 3) {
+        const x = sp[n * 2], y = sp[n * 2 + 1];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        // Full girth through the torso, tapering toward the snout and the tail stock
+        const r = girth * Math.min(1, (n + 4) / 14, (50 - n) / 20);
+        const dx = Math.max(left - x, 0, x - left - width), dy = Math.max(top - y, 0, y - top - height);
+        if (dx * dx + dy * dy < r * r) return true;
+      }
+      return false;
+    };
+    const caption = globeZone.rects[1];
+    if (caption && touches(caption.left, caption.top, Math.min(caption.width, GLOBE_CAPTION_COPY_WIDTH), caption.height)) return true;
+    for (const r of readingZones.read())
+      if (r.field && r.height <= SMALL_PRINT_MAX_HEIGHT && r.top + r.height > 0 && r.top < vh() && touches(r.left, r.top, r.width, r.height)) return true;
+    return false;
+  };
   // The scroll's direction drives the whales' travel: + down, - up (smoothed, saturating)
   const travel = newTravel(0);
   let profileBlend = 0;
@@ -176,6 +213,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     // Even an unhurried reading scroll (a quarter viewport per second) visibly turns the whales;
     // about one viewport per second is a brisk scroll (signal near 0.9)
     composeAround(dt);
+    smallPrint = finite(smallPrint + (Number(overSmallPrint()) - smallPrint) * (1 - Math.exp(-dt / 0.45)), 0);
     stepTravel(travel, Math.tanh(scrollVel / (vh() * 0.6)), dt, seconds, composition);
   };
   const drawAmbient = (dt: number) => {
@@ -227,6 +265,28 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
       broadside.set(0.10 * Math.sin(t), (i ? 1.25 : -1.22) + 0.12 * Math.cos(t), (i ? -0.21 : 0.13) + 0.05 * Math.sin(t));
       w.quaternion = swimRotation.fromArray(w.quaternion).slerp(profileRotation.setFromEuler(broadside), profileBlend).toArray() as Quat;
     });
+    // On Contact the nearer whale swims up beside the address, its eye held at one place on
+    // screen while the rest of the animal keeps breathing and beating around it
+    const portrait = eyePortrait(vw(), vh());
+    const now = performance.now();
+    const beside = contactEye.step(now);
+    if (beside > 0) {
+      const w = current[0];
+      const t = seconds * 0.5;
+      const depth = 0.12, perspective = (frame.z - depth) / frame.z;
+      const c = Math.cos(portrait.rise + 0.025 * Math.sin(t)), s = Math.sin(portrait.rise + 0.025 * Math.sin(t));
+      // Facing up and to the left, its left side to the visitor, turned slightly toward them
+      const turn = 0.16, ct = Math.cos(turn), st = Math.sin(turn);
+      const nose: V3 = [-c * ct, s * ct, st], back: V3 = [s, c, 0];
+      const right: V3 = [back[1] * -nose[2], nose[2] * back[0], back[0] * -nose[1] + back[1] * nose[0]];
+      const pose = { ...w, quaternion: qFromBasis(right, back, [-nose[0], -nose[1], -nose[2]]), scale: (portrait.length / frame.px) * perspective, position: [0, 0, 0] as V3 };
+      const eye = eyeOf(pose);
+      const x = portrait.x + 0.004 * Math.sin(t * 0.8), y = portrait.y + 0.006 * Math.cos(t);
+      pose.position = [(x * 2 - 1) * frame.halfW * perspective - eye[0], (1 - y * 2) * frame.halfH * perspective - eye[1], depth - eye[2]];
+      w.position = w.position.map((v, axis) => mix(v, pose.position[axis], beside)) as V3;
+      w.scale = mix(w.scale, pose.scale, beside);
+      w.quaternion = swimRotation.fromArray(w.quaternion).slerp(profileRotation.fromArray(pose.quaternion), beside).toArray() as Quat;
+    }
     const passageActive = whalePassage.active && whalePassage.blend > 0.002;
     const passageSample = passageActive
       ? samplePassageWhales(whalePassage.progress, seconds, vw(), vh(), { mode: whalePassage.mode, reduced: reduced() })
@@ -292,13 +352,14 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     const presence = reduced() ? (globeZone.rects.length ? 0.5 : 1) : whaleDirection.presence;
     const readingStrength = passageSample ? mix(whaleStrength(composition.weight, ink), 1, whalePassage.blend) : whaleStrength(composition.weight, ink);
     const passageOpacity = passageSample ? passageSample.globalOpacity : 1;
+    const printStrength = passageSample ? 1 : smallPrintStrength(smallPrint, ink);
     const farFade = passageSample ? mix(WHALE_LOOK.farFade, 0.78, whalePassage.blend) : WHALE_LOOK.farFade;
     // Deep ocean blue on light water, a pale sea-glass on the abyss. Nothing masks or fills behind them: the glyphs are the whale.
     const near = WHALE_LOOK.ink, far = WHALE_LOOK.inkFar;
     const farAbyssR = passageSample ? mix(96, 62, whalePassage.blend) : 96;
     const farAbyssG = passageSample ? mix(134, 96, whalePassage.blend) : 134;
     const farAbyssB = passageSample ? mix(166, 134, whalePassage.blend) : 166;
-    ascii.setStyle({ opacity: presence * readingStrength * passageOpacity * (creation.active ? easeRange(creation.time, WHALES_ARRIVE_AT, WHALES_ARRIVE_AT + WHALE_FADE_SPAN) : 1), gamma: WHALE_LOOK.gamma, tone: WHALE_LOOK.tone, contrast: WHALE_LOOK.contrast, farFade, invert: ink > 0.5,
+    ascii.setStyle({ opacity: presence * readingStrength * printStrength * passageOpacity * (creation.active ? easeRange(creation.time, WHALES_ARRIVE_AT, WHALES_ARRIVE_AT + WHALE_FADE_SPAN) : 1), gamma: WHALE_LOOK.gamma, tone: WHALE_LOOK.tone, contrast: WHALE_LOOK.contrast, farFade, invert: ink > 0.5,
       ink: [mix(near[0], 154, ink), mix(near[1], 188, ink), mix(near[2], 212, ink)], inkFar: [mix(far[0], farAbyssR, ink), mix(far[1], farAbyssG, ink), mix(far[2], farAbyssB, ink)] });
     if (debugAngles) {
       const d = debugAngles;
@@ -311,6 +372,8 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     ascii.setVeil(null);
     ascii.render(false, true);
     publishSpines();
+    const eyeAt = new THREE.Vector3(...eyeOf(current[0])).project(cam);
+    contactEye.draw((eyeAt.x + 1) * vw() / 2, (1 - eyeAt.y) * vh() / 2, portrait.half, portrait.rise, presence, now, vw());
     if (reduced() && whalePassage.active) whaleSpinesStage.refresh?.();
   };
   const frame = (now: number) => {
@@ -329,7 +392,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     if (draw) {
       const start = performance.now();
       if (hiddenByJourney || hiddenByIntro || consumed) {
-        ascii.clear(); ambientWhalesLive.presence = 0;
+        ascii.clear(); contactEye.hide(); ambientWhalesLive.presence = 0;
       } else drawAmbient(dt);
       // From the Globe on, the Profile is next: its memory current's program starts linking now,
       // off the main thread, rather than on the frame the Profile arrives (once; draws nothing)
@@ -355,7 +418,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   arrival.listeners.add(schedule);
   creation.listeners.add(schedule);
   const ro = new ResizeObserver(schedule); ro.observe(document.body);
-  document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); schedule(); } });
+  document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); contactEye.refit(); schedule(); } });
   if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
     const win = window as unknown as Record<string, unknown>;
     const api = {
@@ -383,6 +446,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
         return { left: Math.round((x0 + 1) * vw() / 2), right: Math.round((x1 + 1) * vw() / 2), top: Math.round((1 - y1) * vh() / 2), bottom: Math.round((1 - y0) * vh() / 2) };
       }),
       state: () => ({ seconds, current, frameCount, meanMs, quality, reduced: reduced(), contexts: 1, parent: canvas.parentElement?.dataset, presence: ambientWhalesLive.presence, travel, camera: ambientCamera(vw(), vh()) }),
+      eye: contactEye.state,
       renderer: ascii
     };
     win.__ambientWhales = api;
@@ -402,7 +466,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     unsubPassage();
     arrival.listeners.delete(schedule);
     creation.listeners.delete(schedule);
-    ascii.dispose(); canvas.remove();
+    ascii.dispose(); canvas.remove(); contactEye.destroy();
     ambientWhalesLive.presence = 0;
     if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) { delete (window as unknown as Record<string, unknown>).__ambientWhales; }
   };

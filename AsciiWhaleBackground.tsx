@@ -55,14 +55,17 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     let lastWashAbyss = -1;
     let waterRaf = 0;
     let unmeasuredFrames = 0;
-    const abyssNow = () =>
-      isFocus ? 0 : 1 - waterShade(window.scrollY, globeScrollGeometry.start, globeScrollGeometry.travel, viewH) / 255;
+    const abyssNow = (y = window.scrollY) =>
+      isFocus ? 0 : 1 - waterShade(y, globeScrollGeometry.start, globeScrollGeometry.travel, viewH) / 255;
     const updateWater = () => {
       waterRaf = 0;
       if (document.hidden) return;
       const abyss = abyssNow();
       // Text, rules and panels follow the same value (the ink flips where the water is mid-tone)
-      const inkMix = isFocus ? 0 : inkMixFromAbyss(abyss);
+      // Reduced motion darkens the water within a single screen, so the Globe's caption, low in the
+      // stage, is in the dark well before the middle of the screen is: the ink looks that far ahead
+      const short = globeScrollGeometry.travel < viewH * 1.5;
+      const inkMix = isFocus ? 0 : inkMixFromAbyss(short ? abyssNow(window.scrollY + viewH * 0.15) : abyss);
       const inkEndpoint = (inkMix === 0 && lastInkMix !== 0) || (inkMix === 1 && lastInkMix !== 1);
       const changed = Math.abs(inkMix - lastInkMix) > 0.015 || inkEndpoint;
       if (changed || abyssPaletteScoped()) {

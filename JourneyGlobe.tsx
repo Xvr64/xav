@@ -1,3 +1,4 @@
+import { createCityGlow, createNightShade, nightOf, sunAt } from './globeNight';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { portfolioExperiments } from './portfolioExperiments';
 import { createAsciiGlobePainter } from './asciiGlobePrototype';
@@ -198,6 +199,10 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
 
     let land: LandDots | null = null;
     let dotBuckets: [Float32Array, Float32Array, Float32Array, Float32Array] | null = null;
+    /** The same, for the dots on the night's side of the Earth */
+    let nightBuckets: [Float32Array, Float32Array, Float32Array, Float32Array] | null = null;
+    const paintNight = createNightShade();
+    const cityGlow = createCityGlow();
     const DOT_BUCKET_ALPHAS = [0.13, 0.34, 0.56, 0.78] as const;
     loadLandDots()
       .then((dots) => {
@@ -205,6 +210,12 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         land = dots;
         const maxPerBand = Math.max(64, Math.ceil(dots.xyz.length / 3));
         dotBuckets = [
+          new Float32Array(maxPerBand * 3),
+          new Float32Array(maxPerBand * 3),
+          new Float32Array(maxPerBand * 3),
+          new Float32Array(maxPerBand * 3)
+        ];
+        nightBuckets = [
           new Float32Array(maxPerBand * 3),
           new Float32Array(maxPerBand * 3),
           new Float32Array(maxPerBand * 3),
@@ -358,6 +369,10 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
       const mc = (l: number[], d: number[]) =>
         `rgba(${Math.round(lerpN(l[0], d[0], nt))}, ${Math.round(lerpN(l[1], d[1], nt))}, ${Math.round(lerpN(l[2], d[2], nt))}, ${lerpN(l[3] ?? 1, d[3] ?? 1, nt).toFixed(3)})`;
 
+      // Night falls with the water (globeNight.ts): how deep in it a point of the Earth is
+      const sun = sunAt(nt);
+      const nightAt = (v: Vec3) => nightOf(vecDot(v, sun));
+
       if (paintAscii) {
         paintAscii(ctx, land, { cx, cy, radius: R, mobile: W < 768, view, east, north },
           mc([31, 59, 87], [200, 218, 240]));
@@ -372,6 +387,13 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         ctx.fill();
         ctx.lineWidth = 1;
         ctx.strokeStyle = mc([31, 59, 87, 0.22], [200, 218, 240, 0.32]);
+        const shade = paintNight(vecDot(sun, east), vecDot(sun, north), vecDot(sun, view));
+        if (shade) {
+          ctx.save();
+          ctx.clip();
+          ctx.drawImage(shade, cx - R, cy - R, R * 2, R * 2);
+          ctx.restore();
+        }
         ctx.stroke();
 
         // Graticule (front hemisphere only, batched into 1 stroke call)
@@ -391,7 +413,7 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         ctx.stroke();
 
         // Land: fine dot-matrix batched into 4 alpha buckets per relief band (<=12 fill calls instead of ~2,000)
-        if (land && dotBuckets) {
+        if (land && dotBuckets && nightBuckets) {
           const { xyz, bands } = land;
           const ex = east[0], ey = east[1], ez = east[2];
           const nx = north[0], ny = north[1], nz = north[2];
@@ -402,13 +424,16 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
             mc([52, 74, 98], [18, 38, 86]),
             mc([32, 50, 72], [8, 22, 62])
           ];
+          const nightColors = ['rgb(112, 146, 214)', 'rgb(134, 166, 226)', 'rgb(160, 188, 238)'];
           const bCounts = [0, 0, 0, 0];
+          const nCounts = [0, 0, 0, 0];
           for (let b = 0; b < 3; b++) {
             ctx.fillStyle = bandColors[b];
             bCounts[0] = 0;
             bCounts[1] = 0;
             bCounts[2] = 0;
             bCounts[3] = 0;
+            nCounts.fill(0);
             for (let d = bands[b]; d < bands[b + 1]; d++) {
               const o = d * 3;
               const x = xyz[o], y = xyz[o + 1], z = xyz[o + 2];
@@ -418,21 +443,26 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
               const sy = cy - R * (x * nx + y * ny + z * nz);
               const s = (0.75 + depth * 1.0) * dotScale;
               const limb = Math.min(1, (depth - 0.14) / 0.3);
-              const alpha = (0.2 + depth * 0.65) * limb;
+              // The land thins out toward dusk and comes back pale on the other side of it
+              const night = nightOf(x * sun[0] + y * sun[1] + z * sun[2]);
+              const dark = night > 0.45;
+              const alpha = (0.2 + depth * 0.65) * limb * (dark ? 0.2 + (night - 0.45) * 1.2 : 1 - night * 1.3);
               const tIdx = Math.min(3, (alpha * 4.5) | 0);
-              const pos = bCounts[tIdx] * 3;
-              const arr = dotBuckets[tIdx];
+              const counts = dark ? nCounts : bCounts;
+              const pos = counts[tIdx] * 3;
+              const arr = (dark ? nightBuckets : dotBuckets)[tIdx];
               arr[pos] = sx - s * 0.5;
               arr[pos + 1] = sy - s * 0.5;
               arr[pos + 2] = s;
-              bCounts[tIdx]++;
+              counts[tIdx]++;
             }
-            for (let t = 0; t < 4; t++) {
-              const cnt = bCounts[t];
+            for (let t = 0; t < 8; t++) {
+              const cnt = t < 4 ? bCounts[t] : nCounts[t - 4];
               if (cnt === 0) continue;
-              ctx.globalAlpha = DOT_BUCKET_ALPHAS[t];
+              if (t >= 4) ctx.fillStyle = nightColors[b];
+              ctx.globalAlpha = DOT_BUCKET_ALPHAS[t % 4];
               ctx.beginPath();
-              const arr = dotBuckets[t];
+              const arr = t < 4 ? dotBuckets[t] : nightBuckets[t - 4];
               for (let m = 0; m < cnt; m++) {
                 const p = m * 3;
                 const s = arr[p + 2];
@@ -449,13 +479,19 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
       // Routes: completed legs a quiet hairline, the current leg slightly stronger
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      let head: { x: number; y: number } | null = null;
+      let head: { x: number; y: number; dark: boolean } | null = null;
       for (let j = 0; j < routes.length; j++) {
         const f = st.routeFrac[j];
         if (f <= 0) continue;
         const pts = routes[j];
         const end = f * ROUTE_SAMPLES;
         const whole = Math.floor(end);
+        const isCurrent = j === st.tracing;
+        ctx.lineWidth = isCurrent ? 1.8 : 1.3;
+        const ink = (dark: boolean) => dark
+          ? (isCurrent ? 'rgba(236, 244, 255, 0.95)' : 'rgba(176, 204, 248, 0.72)')
+          : isCurrent ? mc([22, 38, 51, 0.85], [6, 16, 44, 0.9]) : mc([31, 59, 87, 0.55], [12, 30, 72, 0.6]);
+        let dark = nightAt(pts[0]) > 0.45;
         ctx.beginPath();
         let pen = false;
         let last: { x: number; y: number } | null = null;
@@ -463,6 +499,16 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
           const v = pts[k];
           if (vecDot(v, view) > 0) {
             const x = px(v), y = py(v);
+            // Crossing the edge of the night: this stretch is inked, the next begins where it ends
+            const now = nightAt(v) > 0.45;
+            if (now !== dark) {
+              if (pen) ctx.lineTo(x, y);
+              ctx.strokeStyle = ink(dark);
+              ctx.stroke();
+              ctx.beginPath();
+              if (pen) ctx.moveTo(x, y);
+              dark = now;
+            }
             if (pen) ctx.lineTo(x, y);
             else ctx.moveTo(x, y);
             pen = true;
@@ -478,19 +524,15 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
             last = { x, y };
           }
         }
-        const isCurrent = j === st.tracing;
-        ctx.strokeStyle = isCurrent
-          ? mc([22, 38, 51, 0.85], [6, 16, 44, 0.9])
-          : mc([31, 59, 87, 0.55], [12, 30, 72, 0.6]);
-        ctx.lineWidth = isCurrent ? 1.8 : 1.3;
+        ctx.strokeStyle = ink(dark);
         ctx.stroke();
-        if (isCurrent) head = last;
+        if (isCurrent && last) head = { ...last, dark };
       }
 
       if (head) {
         ctx.beginPath();
         ctx.arc(head.x, head.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = mc([22, 38, 51], [6, 16, 44]);
+        ctx.fillStyle = head.dark ? 'rgb(255, 240, 208)' : mc([22, 38, 51], [6, 16, 44]);
         ctx.fill();
       }
 
@@ -507,29 +549,41 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         const y = py(v);
         const rv = st.reveal[k];
         const isActive = k === st.active && rv > 0.5;
+        // Reached cities light up as the night gets to them
+        const night = nightAt(v);
+        const dark = night > 0.45;
+        const lit = Math.max(0, Math.min(1, (night - 0.3) / 0.5)) * rv;
         if (rv <= 0.01) {
           ctx.beginPath();
           ctx.arc(x, y, 2.4, 0, Math.PI * 2);
-          ctx.strokeStyle = mc([31, 59, 87, 0.35], [12, 30, 72, 0.45]);
+          ctx.strokeStyle = dark ? 'rgba(176, 204, 248, 0.5)' : mc([31, 59, 87, 0.35], [12, 30, 72, 0.45]);
           ctx.lineWidth = 1;
           ctx.stroke();
           continue;
         }
+        if (lit > 0.01) {
+          const g = (isActive ? 34 : 22) * (0.7 + 0.3 * lit);
+          ctx.globalAlpha = lit * Math.min(1, depth * 4);
+          ctx.drawImage(cityGlow, x - g, y - g, g * 2, g * 2);
+          ctx.globalAlpha = 1;
+        }
         if (isActive) {
           ctx.beginPath();
           ctx.arc(x, y, 10, 0, Math.PI * 2);
-          ctx.strokeStyle = mc([22, 38, 51, 0.45], [6, 16, 44, 0.55]);
+          ctx.strokeStyle = dark ? 'rgba(255, 232, 190, 0.6)' : mc([22, 38, 51, 0.45], [6, 16, 44, 0.55]);
           ctx.lineWidth = 1;
           ctx.stroke();
         }
         ctx.globalAlpha = 0.35 + 0.65 * rv;
         ctx.beginPath();
-        ctx.arc(x, y, isActive ? 4.5 : 3.4, 0, Math.PI * 2);
-        ctx.fillStyle = mc([22, 38, 51], [6, 16, 44]);
+        ctx.arc(x, y, (isActive ? 4.5 : 3.4) * (1 - 0.35 * lit), 0, Math.PI * 2);
+        ctx.fillStyle = dark ? 'rgb(255, 243, 216)' : mc([22, 38, 51], [6, 16, 44]);
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = mc([240, 248, 253, 0.95], [200, 218, 240, 0.9]);
-        ctx.stroke();
+        if (!dark) {
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = mc([240, 248, 253, 0.95], [200, 218, 240, 0.9]);
+          ctx.stroke();
+        }
         ctx.globalAlpha = 1;
 
         // Label (reached cities only), with collision avoidance — active wins
@@ -555,9 +609,9 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
         ctx.textAlign = align;
         ctx.textBaseline = 'alphabetic';
         ctx.lineWidth = 4;
-        ctx.strokeStyle = mc([232, 245, 252, 0.92], [150, 182, 230, 0.88]);
+        ctx.strokeStyle = dark ? 'rgba(14, 26, 74, 0.8)' : mc([232, 245, 252, 0.92], [150, 182, 230, 0.88]);
         ctx.strokeText(label, lx, ly);
-        ctx.fillStyle = isActive ? mc([22, 38, 51], [4, 12, 36]) : mc([43, 53, 59], [12, 26, 62]);
+        ctx.fillStyle = dark ? (isActive ? 'rgb(255, 250, 238)' : 'rgb(214, 228, 250)') : isActive ? mc([22, 38, 51], [4, 12, 36]) : mc([43, 53, 59], [12, 26, 62]);
         ctx.fillText(label, lx, ly);
       }
       blit();

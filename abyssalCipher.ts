@@ -491,6 +491,34 @@ export function createAbyssalCipher(): AbyssalCipher {
     return { x, y, tx: tx / len, ty: ty / len, nx: -ty / len, ny: tx / len };
   };
 
+  /**
+   * Stroke a polyline whose colour changes along it, as short pieces of one colour each. A gradient
+   * strokeStyle would say the same in one call, but the browser's GPU process compiles a pipeline
+   * the first time one is painted (about 300 ms each measured, with every canvas on the page
+   * waiting), and that first time was the middle of the visitor's first passage.
+   * `stops` are [position 0..1, r, g, b, alpha]; `at(k)` is the k-th point's position among them.
+   */
+  const fadeX = new Float32Array(64), fadeY = new Float32Array(64);
+  const strokeFaded = (count: number, lineWidth: number, stops: readonly (readonly number[])[], at: (k: number) => number) => {
+    if (!ctx) return;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'butt';
+    for (let k = 0; k < count; k++) {
+      const u = clamp01((at(k) + at(k + 1)) / 2);
+      let i = 1;
+      while (i < stops.length - 1 && stops[i][0] < u) i++;
+      const p = stops[i - 1], q = stops[i], f = clamp01((u - p[0]) / (q[0] - p[0]));
+      const alpha = p[4] + (q[4] - p[4]) * f;
+      if (alpha < 0.002) continue;
+      const mix = (c: number) => Math.round(p[c] + (q[c] - p[c]) * f);
+      ctx.strokeStyle = `rgba(${mix(1)},${mix(2)},${mix(3)},${alpha.toFixed(4)})`;
+      ctx.beginPath();
+      ctx.moveTo(fadeX[k], fadeY[k]);
+      ctx.lineTo(fadeX[k + 1], fadeY[k + 1]);
+      ctx.stroke();
+    }
+  };
+
   const drawWaveMeniscus = (
     edge: number,
     tilt: number,
@@ -504,33 +532,20 @@ export function createAbyssalCipher(): AbyssalCipher {
     if (env < 0.01) return;
     const [sr, sg, sb] = inkSea;
     const [pr, pg, pb] = inkPrimary;
-    const steps = 28;
-    ctx.beginPath();
+    const steps = 56;
     for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const wy = oceanWaveY(u, edge, tilt, amp, phase);
-      if (i === 0) ctx.moveTo(u * width, wy);
-      else ctx.lineTo(u * width, wy);
+      fadeX[i] = (i / steps) * width;
+      fadeY[i] = oceanWaveY(i / steps, edge, tilt, amp, phase);
     }
-    const haloGrad = ctx.createLinearGradient(0, 0, width, 0);
-    haloGrad.addColorStop(0, `rgba(${sr},${sg},${sb},0)`);
-    haloGrad.addColorStop(0.2, `rgba(${sr},${sg},${sb},${(0.045 * env).toFixed(4)})`);
-    haloGrad.addColorStop(0.5, `rgba(${sr},${sg},${sb},${(0.072 * env).toFixed(4)})`);
-    haloGrad.addColorStop(0.8, `rgba(${sr},${sg},${sb},${(0.045 * env).toFixed(4)})`);
-    haloGrad.addColorStop(1, `rgba(${sr},${sg},${sb},0)`);
-    ctx.strokeStyle = haloGrad;
-    ctx.lineWidth = 22;
-    ctx.stroke();
-
-    const crestGrad = ctx.createLinearGradient(0, 0, width, 0);
-    crestGrad.addColorStop(0, `rgba(${pr},${pg},${pb},0)`);
-    crestGrad.addColorStop(0.18, `rgba(${sr},${sg},${sb},${(0.15 * env).toFixed(4)})`);
-    crestGrad.addColorStop(0.5, `rgba(${pr},${pg},${pb},${(0.22 * env).toFixed(4)})`);
-    crestGrad.addColorStop(0.82, `rgba(${sr},${sg},${sb},${(0.15 * env).toFixed(4)})`);
-    crestGrad.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
-    ctx.strokeStyle = crestGrad;
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
+    const across = (k: number) => k / steps;
+    strokeFaded(steps, 22, [
+      [0, sr, sg, sb, 0], [0.2, sr, sg, sb, 0.045 * env], [0.5, sr, sg, sb, 0.072 * env],
+      [0.8, sr, sg, sb, 0.045 * env], [1, sr, sg, sb, 0]
+    ], across);
+    strokeFaded(steps, 1.1, [
+      [0, pr, pg, pb, 0], [0.18, sr, sg, sb, 0.15 * env], [0.5, pr, pg, pb, 0.22 * env],
+      [0.82, sr, sg, sb, 0.15 * env], [1, pr, pg, pb, 0]
+    ], across);
   };
 
   /** Draw a whisper-subtle curved water-current luminance thread binding the Phase 3 ASCII ribbon. */
@@ -542,27 +557,20 @@ export function createAbyssalCipher(): AbyssalCipher {
     const tail = clamp01((t - 0.36) / 0.40);
     if (head <= tail + 0.02) return;
 
-    const steps = 22;
-    ctx.beginPath();
+    const steps = 48;
     for (let i = 0; i <= steps; i++) {
       const s = tail + (head - tail) * (i / steps);
       const pt = evalSpline(s);
       const undul = Math.sin(s * 5.2 - t * 6.0) * 10;
-      const x = pt.x + pt.nx * undul;
-      const y = pt.y + pt.ny * undul;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      fadeX[i] = pt.x + pt.nx * undul;
+      fadeY[i] = pt.y + pt.ny * undul;
     }
     const alpha = bell * 0.055 * currentDensity;
-    const grad = ctx.createLinearGradient(spX0, spY0, spX3, spY3);
-    grad.addColorStop(0, `rgba(${sr},${sg},${sb},0)`);
-    grad.addColorStop(0.35, `rgba(${sr},${sg},${sb},${alpha.toFixed(4)})`);
-    grad.addColorStop(0.65, `rgba(${pr},${pg},${pb},${(alpha * 1.15).toFixed(4)})`);
-    grad.addColorStop(1, `rgba(${sr},${sg},${sb},0)`);
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = width < 768 ? 16 : 24;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    // Faded along the straight line from the current's source to its end
+    const dx = spX3 - spX0, dy = spY3 - spY0, span = Math.max(1, dx * dx + dy * dy);
+    strokeFaded(steps, width < 768 ? 16 : 24, [
+      [0, sr, sg, sb, 0], [0.35, sr, sg, sb, alpha], [0.65, pr, pg, pb, alpha * 1.15], [1, sr, sg, sb, 0]
+    ], (k) => ((fadeX[k] - spX0) * dx + (fadeY[k] - spY0) * dy) / span);
   };
 
   /** Sample departing CV chapter planes + character-accurate typography slots ONCE at rest. */

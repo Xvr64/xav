@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEEP_READING_RECESSION, fixedCopy, publishFixedCopy, whaleStage, whaleStrength } from './oceanDirection.ts';
+import { DEEP_READING_RECESSION, fixedCopy, publishFixedCopy, smallPrintStrength, whaleStage, whaleStrength } from './oceanDirection.ts';
 
 const box = (left, top) => ({ left, top, width: 40, height: 20 });
 
@@ -63,4 +63,14 @@ test('whales: unchanged on the surface, a step back in deep reading water, whole
   // Bad frames never push it out of range
   assert.equal(whaleStrength(4, 9), deep);
   assert.equal(whaleStrength(-1, -1), 1);
+});
+
+test('small print: the whole whale steps back over it, more on pale water, and returns in open water', () => {
+  assert.equal(smallPrintStrength(0, 0), 1);
+  assert.equal(smallPrintStrength(0, 1), 1);
+  assert.ok(smallPrintStrength(1, 0) < smallPrintStrength(1, 1), 'the surface has no other recession');
+  // Never so faint that the animal is gone, alone or on top of the deep recession
+  assert.ok(smallPrintStrength(1, 0) >= 0.4);
+  assert.ok(smallPrintStrength(1, 1) * whaleStrength(1, 1) >= 0.35);
+  assert.equal(smallPrintStrength(5, -3), smallPrintStrength(1, 0));
 });

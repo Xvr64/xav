@@ -125,6 +125,11 @@ export type JourneyId = 'direct' | 'passage' | 'odyssey';
 export const JOURNEY_IDS: readonly JourneyId[] = ['direct', 'passage', 'odyssey'];
 /** The renderer's program for the Passage: the eye, its pupil opening on hyperspace, then Earth. */
 export const PASSAGE_PROGRAM = 6;
+/**
+ * The Passage opens on the eye just before it blinks (scene 5) and its pupil opens (5.5): the eye
+ * has already been looked at for the whole of the handoff, so holding it longer only delayed the dive.
+ */
+export const PASSAGE_START = 4.2;
 /** The Passage's eye keeps the original eye's timing: its pupil has swallowed the screen by here. */
 export const PASSAGE_EYE_END = 12;
 /** The Passage's tunnel lands exactly on the arrival's own frame at PASSAGE_RESUME, already approaching. */
@@ -149,7 +154,7 @@ export const JOURNEY_ROUTES: Readonly<Record<JourneyId, JourneyRoute>> = {
   // EYE -> STAR TUNNEL -> EARTH -> OCEAN -> HERO
   passage: {
     id: 'passage',
-    segments: [{ from: 0, to: PASSAGE_END, program: PASSAGE_PROGRAM }, { from: PASSAGE_RESUME, to: CREATION_DURATION }],
+    segments: [{ from: PASSAGE_START, to: PASSAGE_END, program: PASSAGE_PROGRAM }, { from: PASSAGE_RESUME, to: CREATION_DURATION }],
     programs: ['eye', PASSAGE_PROGRAM, 5]
   },
   // The complete original opening

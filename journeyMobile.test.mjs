@@ -14,7 +14,7 @@ import {
 const compile = file => ts.transpileModule(fs.readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('import.meta', '({ env: { DEV: true } })'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React }
 }).outputText;
-const sources = Object.fromEntries(['cinematicScroll', 'abyssPalette', 'asciiGlobePrototype', 'globeSurface', 'JourneyGlobe'].map(name =>
+const sources = Object.fromEntries(['cinematicScroll', 'abyssPalette', 'asciiGlobePrototype', 'globeSurface', 'globeNight', 'JourneyGlobe'].map(name =>
   [name, compile(`./${name}.${name === 'JourneyGlobe' ? 'tsx' : 'ts'}`)]));
 
 function globe({ staleReads = false, coarse = true, ascii = false } = {}) {
@@ -64,7 +64,8 @@ function globe({ staleReads = false, coarse = true, ascii = false } = {}) {
     measureText: text => ({ width: text.length * 7 }),
     createRadialGradient: () => ({ addColorStop() {} }),
     fillText: text => paintedLabels.add(text),
-    drawImage() { blits++; }
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    drawImage(image) { if (image === canvas) blits++; }
   }, { get(target, prop) { return prop in target ? target[prop] : () => {}; } });
   const canvas = new Element();
   canvas.getContext = () => ctx;
@@ -118,7 +119,7 @@ function globe({ staleReads = false, coarse = true, ascii = false } = {}) {
     },
     require: name => { assert.ok(deps[name], name); return deps[name]; }
   });
-  for (const name of ['cinematicScroll', 'abyssPalette', 'asciiGlobePrototype', 'globeSurface', 'JourneyGlobe']) {
+  for (const name of ['cinematicScroll', 'abyssPalette', 'asciiGlobePrototype', 'globeSurface', 'globeNight', 'JourneyGlobe']) {
     context.exports = {};
     vm.runInContext(`(function(exports, require) { ${sources[name]}\n})(exports, require);`, context);
     deps[`./${name}`] = context.exports;

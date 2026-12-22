@@ -9,6 +9,7 @@ import {
   PASSAGE_END,
   PASSAGE_PROGRAM,
   PASSAGE_RESUME,
+  PASSAGE_START,
   JOURNEY_ROUTES,
   advanceCreation,
   atJourneyStart,
@@ -97,9 +98,9 @@ test('Direct is the shortest, the Passage between, the Odyssey the full length',
   assert.ok(direct < passage && passage < odyssey, `${direct} ${passage} ${odyssey}`);
   // Their openings keep their fast pace; each then shares the same slow arrival (~20 s from the surface)
   assert.ok(direct > 11.5 && direct < 14.5, `Direct ${direct}s`);
-  assert.ok(passage > 17 && passage < 20.5, `Passage ${passage}s`);
+  assert.ok(passage > 16 && passage < 18.5, `Passage ${passage}s`);
   assert.ok(odyssey > 28.5 && odyssey < 32, `Odyssey ${odyssey}s`);
-  assert.ok(Math.abs((passage - direct) - 5.7) < 0.6 && Math.abs((odyssey - direct) - 17.1) < 0.6, 'the openings before the shared arrival are unchanged');
+  assert.ok(Math.abs((passage - direct) - 4.5) < 0.4 && Math.abs((odyssey - direct) - 17.1) < 0.6, 'the openings before the shared arrival are unchanged');
 });
 
 test('every journey: fast through the Earth descent, then the same slow arrival into the Hero', () => {
@@ -128,7 +129,7 @@ test('every journey: fast through the Earth descent, then the same slow arrival 
 });
 
 test('reversing walks the route backwards and rests on its own first frame', () => {
-  for (const [journey, start] of [['direct', DIRECT_START], ['passage', 0], ['odyssey', 0]]) {
+  for (const [journey, start] of [['direct', DIRECT_START], ['passage', PASSAGE_START], ['odyssey', 0]]) {
     reset(journey);
     seekCreation(84);
     triggerCreationGesture(-1, 'wheel');
@@ -174,7 +175,7 @@ test('Skip intro stays reversible into the chosen journey', () => {
     advanceCreation(1 / 60);
     assert.ok(creation.time <= PASSAGE_END || creation.time >= PASSAGE_RESUME);
   }
-  assert.equal(creation.time, 0);
+  assert.equal(creation.time, PASSAGE_START);
   creation.active = false;
 });
 

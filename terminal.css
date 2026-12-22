@@ -782,6 +782,21 @@ body {
   margin: 0;
   color: var(--ink-171717, #171717);
 }
+/* A language read first in its own script (nativeScript.ts): laid over the English word, which
+   keeps the line's place. The system's own book faces carry the alphabets Newsreader does not. */
+.lang-row .lang-name[data-native] { position: relative; }
+.native-name { position: absolute; inset: 0; pointer-events: none; user-select: none; white-space: nowrap; }
+.native-script {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: 'Noto Serif Display', 'Noto Naskh Arabic', 'Sakkal Majalla', 'Geeza Pro', 'Songti SC', 'Noto Serif SC', 'Noto Serif CJK SC', 'SimSun', Georgia, 'Times New Roman', serif;
+  font-weight: 300;
+  letter-spacing: 0;
+}
+.native-script:lang(ru) { font-family: 'Sitka Display', 'Times New Roman', 'Noto Serif', serif; font-size: 0.88em; line-height: inherit; }
+.native-script:lang(zh) { font-size: 0.86em; line-height: inherit; }
+.native-glyph { position: absolute; top: 0; text-align: center; opacity: 0.76; }
 
 /* ---------------------------------------------------------------------------
    08 · Interests — a quiet coda: each interest's label hangs on line a and its notes read in
@@ -1450,7 +1465,8 @@ body {
 }
 
 @media print {
-  .ascii-visual, .decode-sound-toggle { display: none !important; }
+  .ascii-visual, .decode-sound-toggle, .native-name { display: none !important; }
+  .lang-name .ascii-text { clip-path: none !important; }
   .ascii-word, .ascii-source, .ascii-text, [data-editorial-section] { opacity: 1 !important; }
 }
 
@@ -1525,9 +1541,16 @@ body {
   letter-spacing: var(--tracking-h2);
 }
 .globe-caption .globe-period { opacity: 1; }
+/* Small print the whales swim behind takes the stronger ink: the Globe's caption on the pale
+   water, and the dates and places of the CV's rows in the deep */
+.globe-caption .meta,
+.globe-caption .globe-scroll-hint-text { color: var(--ink-162633, #162633); opacity: 1; }
+.terminal-portfolio :is(.exp-when, .work-when, .edu-when, .edu-where).meta { color: var(--ink-2B353B, #2B353B); opacity: 1; }
 
-/* The Globe's pinned runway: the city journey's 600vh. Reduced motion collapses it to a single
-   still screen.
+/* The Globe's pinned runway: the city journey's 600vh. Reduced motion collapses it to one
+   still stage held for one more screen: the length the water needs to darken from the cover's
+   blue to the Profile's navy. At a single screen that change had no room and was a hard line
+   across the Globe, with the caption's dark ink on the navy side.
    NOTE: runway MUST remain overflow: visible so its sticky stage can pin to the viewport. */
 .journey-runway,
 .terminal-portfolio [data-journey-runway] {
@@ -1548,7 +1571,7 @@ html[data-globe-scroll="locked"] [data-journey-runway] * {
 }
 @media (prefers-reduced-motion: reduce) {
   .journey-runway,
-  .terminal-portfolio [data-journey-runway] { height: 100svh; }
+  .terminal-portfolio [data-journey-runway] { height: 200svh; }
 }
 
 /* Fallback continuous-scroll runway (?magneticCV=0) for The Whale Passage between #introduction and #experience */
