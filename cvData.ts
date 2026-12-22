@@ -74,6 +74,8 @@ export interface LanguageItem {
   levelCode?: string;
   /** Plain-language level shown in the Languages section */
   levelWord: string;
+  /** The language's own name in its own script, shown only while the English one decodes */
+  native?: { text: string; lang: string };
   certification?: string;
 }
 
@@ -365,6 +367,7 @@ export const CV_DATA = {
       id: 'ar',
       index: '04',
       language: 'Arabic',
+      native: { text: 'العربية', lang: 'ar' },
       level: 'A1',
       cefrOrStandard: 'CEFR A1',
       classification: 'Foundational',
@@ -375,6 +378,7 @@ export const CV_DATA = {
       id: 'ru',
       index: '05',
       language: 'Russian',
+      native: { text: 'Русский', lang: 'ru' },
       level: 'A1',
       cefrOrStandard: 'CEFR A1',
       classification: 'Foundational',
@@ -385,6 +389,7 @@ export const CV_DATA = {
       id: 'zh',
       index: '06',
       language: 'Mandarin Chinese',
+      native: { text: '中文', lang: 'zh-Hans' },
       level: 'A1 (HSK 1)',
       cefrOrStandard: 'A1 (HSK 1)',
       classification: 'Standardized Chinese Proficiency',

@@ -241,10 +241,10 @@ async function reduced() {
           datum: getComputedStyle(document.querySelector('.exp-entry'), '::before').animationName,
           hiddenWords: words.filter(el => getComputedStyle(el).opacity !== '1').length,
           cells: words.filter(el => el.querySelector('.ascii-visual').firstElementChild).length,
-          title: cs('#experience h2 .ascii-source', 'opacity'), sound: cs('.decode-sound-toggle', 'display')
+          title: cs('#experience h2 .ascii-source', 'opacity'), sound: document.querySelector('.decode-sound-toggle') ? cs('.decode-sound-toggle', 'display') : 'none'
         };
       })()`);
-      assert.equal(r.runway, r.vh); assert.equal(r.hiddenWords, 0); assert.equal(r.cells, 0); assert.equal(r.sound, 'none');
+      assert.equal(r.runway, 2 * r.vh); /* one still stage, held one more screen for the water to darken */ assert.equal(r.hiddenWords, 0); assert.equal(r.cells, 0); assert.equal(r.sound, 'none');
       await jpg(c, `verify/reduced-${v.w}`);
       pass(`reduced motion at ${v.w}px`, { ...r, errors: c.errors });
     } finally { await c.close(); }

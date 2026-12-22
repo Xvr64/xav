@@ -9,6 +9,7 @@ import {
   disableDecodeSound, disposeDecodeSound, enableDecodeSound, noteDecodeActivity,
   onDecodeSoundChange, syncDecodeSoundVisibility
 } from './decodeAudio';
+import { createNativeName, type NativeName } from './nativeScript';
 import './terminal.css';
 
 /** All CV copy shares one controller, grouped by its actual rendered lines. The cover and
@@ -68,6 +69,20 @@ export function useEditorialScroll() {
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     const cache = new WeakMap<HTMLElement, Word>();
+    // Languages read first in their own script (nativeScript.ts), and where their chapter stands
+    const natives = new Map<HTMLElement, { name: NativeName; chapter: HTMLElement | null; chapterTop: number; top: number }>();
+    const stageNatives = (y: number) => {
+      for (const n of natives.values()) {
+        if (n.name.done) continue;
+        const here = passage.destination
+          ? passage.destination === n.chapter
+          : magneticCV ? Math.abs(n.chapterTop - y) < viewport * 0.4 : n.top > y && n.top < y + viewport * 0.9;
+        if (!here) continue;
+        // In place before the current brings the line in; it starts to turn once the page has landed
+        n.name.open();
+        if (!passage.destination) n.name.play();
+      }
+    };
     let words: Word[] = [];
     let pendingLines: Line[] = [];
     let frame = 0;
@@ -129,6 +144,11 @@ export function useEditorialScroll() {
             const restY = span ? (top < span.top + viewport ? span.top : span.end) : maxScroll;
             line = { block, chapter, top, entryEnd: entryEndFor(top - restY, viewport, ENCRYPTED_ENTRY_END), count: 0, voice, heading: isDisplay,
               words: [], currentP: 0, revealState: 'hidden' };
+            if (block.dataset.native && !media.matches) {
+              const known = natives.get(block);
+              const name = known?.name ?? createNativeName(block, natives.size);
+              if (name) natives.set(block, { name, chapter, chapterTop: span?.top ?? top, top });
+            }
             siblings.push(line);
             lines.push(line);
           }
@@ -192,6 +212,7 @@ export function useEditorialScroll() {
       const delta = initial ? 0 : y - lastY;
       lastY = y;
       const focused = document.activeElement?.closest('a,button');
+      if (natives.size && !media.matches) stageNatives(y);
       const updates: { word: Word; line: Line; p: number }[] = [];
       const remaining: Line[] = [];
       for (const line of pendingLines) {
@@ -342,6 +363,7 @@ export function useEditorialScroll() {
       document.removeEventListener('focusin', schedule);
       document.removeEventListener('visibilitychange', onVisibility);
       media.removeEventListener('change', invalidate);
+      natives.forEach(n => n.name.destroy());
       for (const word of words) {
         word.el.style.removeProperty('opacity');
         word.visual.textContent = word.original;

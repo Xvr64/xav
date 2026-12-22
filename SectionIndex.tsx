@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { publishFixedCopy } from './oceanDirection';
 
 /**
- * The page's fixed corner: strictly the quiet ⌘K trigger, persistent across desktop and mobile.
+ * The page's fixed corner: strictly the quiet Menu trigger (it opens the
+ * command console, also on Ctrl+K / ⌘K), persistent across desktop and mobile.
  * Publishes its bounding box so the whales thin behind it (whaleVeil.ts).
  */
 export const SectionIndex: React.FC<{ cvUrl?: string; onOpenConsole?: () => void }> = ({ onOpenConsole }) => {
@@ -36,11 +37,12 @@ export const SectionIndex: React.FC<{ cvUrl?: string; onOpenConsole?: () => void
       <button
         type="button"
         className="desktop-console-trigger meta"
-        aria-label="Open command console (Ctrl+K or Cmd+K)"
-        title="Command console (⌘K)"
+        aria-label="Menu: chapters, CV and contact"
+        aria-keyshortcuts="Control+K Meta+K"
+        title="Chapters, CV and contact (Ctrl+K)"
         onClick={onOpenConsole}
       >
-        ⌘K
+        Menu
       </button>
     </aside>
   );
