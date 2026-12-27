@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AsciiText } from './TerminalEditorial';
-import { momentScene, onMomentChange } from './momentHost';
+import { momentPlays, momentScene, onMomentChange } from './momentHost';
 import { moments, type Moment } from './moments';
 
 /**
@@ -19,8 +19,13 @@ export const MomentControl: React.FC<{
   fallback?: () => void;
 }> = ({ moment, text, className = '', description, hidden = false, fallback }) => {
   const [label, setLabel] = useState(text);
-  useEffect(() => onMomentChange(() => setLabel(momentScene(moment)?.label?.() ?? text)), [moment, text]);
-  if (!moments[moment]) return null;
+  const [plays, setPlays] = useState(() => momentPlays(moment));
+  useEffect(() => onMomentChange(() => {
+    setLabel(momentScene(moment)?.label?.() ?? text);
+    setPlays(momentPlays(moment));
+  }), [moment, text]);
+  // Never a control that does nothing
+  if (!moments[moment] || !(plays || fallback)) return null;
   return (
     <button
       type="button"
@@ -28,7 +33,6 @@ export const MomentControl: React.FC<{
       data-moment-keys={moment}
       aria-label={description}
       onClick={() => { const scene = momentScene(moment); if (scene?.press) scene.press(); else fallback?.(); }}
-      onKeyDown={(e) => { if (momentScene(moment)?.key?.(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); } }}
     >
       <AsciiText text={label} />
     </button>

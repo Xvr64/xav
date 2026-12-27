@@ -413,7 +413,9 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     ascii.setGlow(0, lamp.x, lamp.y, reach * 0.9, 0.8 * lamp.amount);
     if (whaleCrew.size) {
       const crewFrame: WhaleFrame = { ascii, whales: current, seconds, dt, width: vw(), height: vh(), ink, reduced: reduced() };
-      whaleCrew.forEach((member) => member.step(crewFrame));
+      whaleCrew.forEach((member) => {
+        try { member.step(crewFrame); } catch (error) { whaleCrew.delete(member); console.error('[moments]', error); }
+      });
     }
     ascii.render(crewWantsOverlay(), true);
     publishSpines();

@@ -26,7 +26,7 @@ export const ReadingZoneTracker: React.FC = React.memo(() => {
       const sy = window.scrollY;
       const next: typeof docRects = [];
       document.querySelectorAll<HTMLElement>(READING_SELECTOR).forEach((el) => {
-        if (el.parentElement?.closest(READING_SELECTOR) || el.closest('[data-journey-runway], [data-hero-stage]')) return;
+        if (el.parentElement?.closest(READING_SELECTOR) || el.closest('[data-journey-runway], [data-hero-stage], .moment-control--hidden')) return;
         range.selectNodeContents(el);
         const lines: typeof docRects = [];
         for (const r of Array.from(range.getClientRects())) {

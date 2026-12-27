@@ -902,6 +902,11 @@ export function mountMagneticCV() {
     if (e.cancelable && e.type !== 'touchstart' && e.type !== 'touchend') e.preventDefault();
     e.stopImmediatePropagation();
     touch = null;
+    // The rest of a claimed stream, once the moment lets go of it, is only its tail: it drains
+    if (e instanceof WheelEvent && !animation) {
+      gesture.noteExternalWheel(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1), performance.now());
+      scheduleRearm();
+    }
     return true;
   }
 
@@ -1140,8 +1145,6 @@ export function mountMagneticCV() {
 
   function onKey(e: KeyboardEvent) {
     if (claimed(e)) return;
-    // A moment's own control plays with the arrows (MomentControl.tsx)
-    if (e.key.startsWith('Arrow') && e.target instanceof Element && e.target.closest('[data-moment-keys]')) return;
     if (['Home', 'End', 'Tab', 'Escape'].includes(e.key)) {
       userInteracted = true;
       releaseBounds();
@@ -1702,13 +1705,13 @@ export function mountMagneticCV() {
   }
 
   return () => {
-    publishChapter(null, false, null);
     lifetime.abort();
     clearTimeout(rearmTimer);
     cancelAnimationFrame(navigationFrame);
     releaseBounds();
     size.disconnect();
     clearAnimation();
+    publishChapter(null, false, null);
     root.removeAttribute('data-profile-steps');
     memories?.destroy();
     itinerary?.removeAttribute('data-plates');

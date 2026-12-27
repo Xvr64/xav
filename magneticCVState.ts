@@ -232,10 +232,14 @@ export const chapter = {
   next: null as string | null,
   listeners: new Set<() => void>()
 };
+/** A moment is an extra: whatever goes wrong in one is reported and never stops the page it plays in. */
+export function apart<T>(run: () => T, otherwise: T): T {
+  try { return run(); } catch (error) { console.error('[moments]', error); return otherwise; }
+}
 export function publishChapter(id: string | null, settled: boolean, next: string | null): void {
   if (chapter.id === id && chapter.settled === settled && chapter.next === next) return;
   chapter.id = id; chapter.settled = settled; chapter.next = next;
-  chapter.listeners.forEach((fn) => fn());
+  chapter.listeners.forEach((fn) => apart(fn, undefined));
 }
 
 /**
@@ -246,7 +250,7 @@ export function publishChapter(id: string | null, settled: boolean, next: string
 export type GestureEvent = WheelEvent | KeyboardEvent | TouchEvent;
 export const gestureClaims = new Set<(e: GestureEvent) => boolean>();
 export const gestureClaimed = (e: GestureEvent): boolean => {
-  for (const claim of gestureClaims) if (claim(e)) return true;
+  for (const claim of gestureClaims) if (apart(() => claim(e), false)) return true;
   return false;
 };
 

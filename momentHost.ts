@@ -1,4 +1,4 @@
-import { chapter, magneticCV } from './magneticCVState';
+import { apart, chapter, gestureClaims, magneticCV, type GestureEvent } from './magneticCVState';
 import { moments, type Moment } from './moments';
 
 /**
@@ -16,7 +16,7 @@ export interface MomentScene {
   holding?(): boolean;
   /** What the chapter's own control does (MomentControl.tsx). */
   press?(): void;
-  /** A key on that control, while it has focus. True when it was used. */
+  /** A key on that control, while it has focus. True when it was used; otherwise it is the page's. */
   key?(e: KeyboardEvent): boolean;
   /** The control's words, when they change with the moment's state. */
   label?(): string | null;
@@ -40,12 +40,16 @@ const LOAD: Record<Moment, () => Promise<MomentModule>> = {
 
 const loaded: Partial<Record<Moment, Promise<MomentModule>>> = {};
 const live: Partial<Record<Moment, MomentScene>> = {};
+/** Moments whose code would not load or start: their control has nothing to offer. */
+const lost = new Set<Moment>();
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((fn) => fn());
 
 const load = (moment: Moment) =>
   (loaded[moment] ??= LOAD[moment]().catch((error) => { delete loaded[moment]; throw error; }));
 
+/** Whether a moment can answer its control, now or once the visitor has arrived. */
+export const momentPlays = (moment: Moment): boolean => moments[moment] && magneticCV && !lost.has(moment);
 export const momentScene = (moment: Moment): MomentScene | null => live[moment] ?? null;
 export function onMomentChange(listener: () => void): () => void {
   watchers.add(listener);
@@ -56,13 +60,20 @@ export function mountMoments(): () => void {
   const on = (Object.keys(HOMES) as Moment[]).filter((m) => moments[m]);
   if (!magneticCV || !on.length) return () => {};
   let mounted = true;
+  const leave = (scene: MomentScene) => apart(() => scene.leave(), undefined);
+  // Asked before the chapter controller reads the key (MomentControl.tsx marks the control)
+  const keys = (e: GestureEvent) => {
+    if (e.type !== 'keydown' || !(e.target instanceof Element)) return false;
+    const control = e.target.closest<HTMLElement>('[data-moment-keys]');
+    return !!control && !!live[control.dataset.momentKeys as Moment]?.key?.(e as KeyboardEvent);
+  };
   const here = (m: Moment) => mounted && chapter.settled && chapter.id === HOMES[m];
   const sync = () => {
     for (const m of on) {
       const scene = live[m];
       if (scene && !here(m) && !scene.holding?.()) {
         delete live[m];
-        scene.leave();
+        leave(scene);
         changed();
       }
       const near = NEAR[m].includes(chapter.next ?? chapter.id ?? '');
@@ -70,17 +81,20 @@ export function mountMoments(): () => void {
       load(m).then((module) => {
         // The visitor may have gone on, or come back twice, while it loaded
         if (!here(m) || live[m]) return;
+        lost.delete(m);
         live[m] = module.arrive({ changed: () => { sync(); changed(); } });
         changed();
-      }, () => undefined);
+      }, (error) => { console.error('[moments]', error); lost.add(m); changed(); });
     }
   };
+  gestureClaims.add(keys);
   chapter.listeners.add(sync);
   sync();
   return () => {
     mounted = false;
     chapter.listeners.delete(sync);
-    for (const m of on) { const scene = live[m]; delete live[m]; scene?.leave(); }
+    gestureClaims.delete(keys);
+    for (const m of on) { const scene = live[m]; delete live[m]; if (scene) leave(scene); }
     changed();
   };
 }

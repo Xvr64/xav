@@ -38,6 +38,7 @@ import { magneticCV } from './magneticCVState';
 import { mountMagneticCV } from './magneticCV';
 import { mountMoments } from './momentHost';
 import { MomentControl } from './MomentControl';
+import { moments } from './moments';
 import './magneticCV.css';
 import { GLOBAL_PORTFOLIO_CSS } from './portfolioStyles';
 
@@ -501,9 +502,11 @@ export default function App() {
                 </RevealBlock>
               ))}
             </div>
-            <div className="interest-sound ed-grid">
-              <MomentControl moment="instrument" text="hear it" />
-            </div>
+            {moments.instrument && (
+              <div className="interest-sound ed-grid">
+                <MomentControl moment="instrument" text="hear it" />
+              </div>
+            )}
           </section>
 
           {/* SECTION 08: CONTACT & DOSSIER (Direct Correspondence Suite) */}
@@ -569,7 +572,7 @@ export default function App() {
                   <AsciiText text={`© ${new Date().getFullYear()} ${toTitleCase(CV_DATA.name)}`} />
                 </p>
               </div>
-              <MomentControl moment="breach" text="return to the surface" className="contact-surface" fallback={() => navigateToSection('home')} />
+              <MomentControl moment="breach" text="return to the surface" className="contact-surface" fallback={() => { (document.activeElement as HTMLElement | null)?.blur(); navigateToSection('home'); }} />
             </footer>
           </section>
         </div>
