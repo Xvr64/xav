@@ -134,15 +134,17 @@ export const FADE = 0.12;
 const WIRE_IN = 0.34;
 const WIRE_AFTER = 0.16;
 
+/** An eye in the lens: how much of it has come in (0 … 1), and how far inside the rim all of it was last (px). */
+export interface EyeIn { there: number; slack: number }
 export interface Lens {
   x: number; y: number;
   /** Radius, CSS px; how far the wire has opened at its heart; how much of the whole is there (0 … 1). */
   r: number; wire: number; there: number;
-  /** How much of the eye has come in (0 … 1): stepEye. */
-  eye: number;
+  /** Each whale's eye in it (stepEye). */
+  eyes: [EyeIn, EyeIn];
   from: number; to: number; t: number; over: number;
 }
-export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, there: 1, eye: 0, from: 0, to: 0, t: 0, over: GROW });
+export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, there: 1, eyes: [{ there: 0, slack: NaN }, { there: 0, slack: NaN }], from: 0, to: 0, t: 0, over: GROW });
 
 /** Set out for another radius from wherever it is now. */
 export function sizeLens(l: Lens, to: number, over = to > 0 ? GROW : CLOSE): void {
@@ -161,7 +163,7 @@ export function stepLens(l: Lens, dt: number, x: number, y: number, lag: number)
   l.r = l.from + (l.to - l.from) * eased;
   if (l.to > 0 ? l.from > 1 || l.t > WIRE_AFTER : l.wire > 0) l.wire = Math.min(1, l.wire + dt / WIRE_IN);
   l.there = l.to > 0 ? 1 : clamp((l.over - l.t) / Math.min(FADE, l.over), 0, 1);
-  if (l.to === 0 && t >= 1) l.r = l.wire = l.eye = 0;
+  if (l.to === 0 && t >= 1) l.r = l.wire = 0;
   return l;
 }
 
@@ -169,22 +171,36 @@ export function stepLens(l: Lens, dt: number, x: number, y: number, lag: number)
 export type Eye = Float32Array;
 export const newEye = (): Eye => new Float32Array(8).fill(NaN);
 /** The share of the lens an eye must lie in, whole, to be drawn there. */
-export const EYE_WITHIN = 0.85;
-const EYE_IN = 0.16, EYE_OUT = 0.07;
+export const EYE_WITHIN = 0.9;
+const EYE_IN = 0.16;
+export const EYE_OUT = 0.07;
 /**
  * The eye is the lens's only while all of it is inside; until then it stays characters. It comes in
- * and goes over a few frames, and is gone before the rim could cut it.
+ * over a few frames, and sets out again as soon as the rim, at the speed it is coming, would reach
+ * it before it had faded.
  */
-export function stepEye(l: Lens, dt: number, eyes: readonly Eye[]): number {
-  let whole = true, cut = false;
-  for (const e of eyes) {
-    let near = Infinity, far = 0;
-    for (let k = 0; k < 8; k += 2) { const d = Math.hypot(e[k] - l.x, e[k + 1] - l.y); near = Math.min(near, d); far = Math.max(far, d); }
-    if (!(near < l.r + 12)) continue;
-    if (far > l.r * EYE_WITHIN) whole = false;
-    if (far > l.r) cut = true;
-  }
-  return (l.eye = cut ? 0 : clamp(l.eye + (whole ? dt / EYE_IN : -dt / EYE_OUT), 0, 1));
+export function stepEye(l: Lens, dt: number, whale: 0 | 1, eye: Eye): number {
+  const e = l.eyes[whale];
+  let far = 0;
+  for (let k = 0; k < 8; k += 2) far = Math.max(far, Math.hypot(eye[k] - l.x, eye[k + 1] - l.y));
+  const slack = l.r - far, closing = dt > 0 && e.slack > slack ? (e.slack - slack) / dt : 0;
+  const whole = slack >= l.r * (1 - EYE_WITHIN) && slack > closing * EYE_OUT * 1.2;
+  e.slack = slack;
+  return (e.there = slack >= 0 ? clamp(e.there + (whole ? dt / EYE_IN : -dt / EYE_OUT), 0, 1) : 0);
+}
+
+/** How strongly the way along the spine leans to the eye as it goes by, and from how many nodes off. */
+const LEAN = 0.55, LEAN_FROM = 7;
+/**
+ * The way the lens takes by itself, at a node of the spine: along it, and past the eye drawn a little
+ * to it, so that it goes by nearer and more slowly. `eyeNode` is where on the spine the eye stands.
+ */
+export function wayAt(body: Body, node: number, eye: Eye, eyeNode: number): { x: number; y: number } {
+  const p = spineAt(body, node), x = (eye[0] + eye[2]) / 2, y = (eye[1] + eye[3]) / 2;
+  const off = (node - eyeNode) / LEAN_FROM;
+  if (Math.abs(off) >= 1 || !Number.isFinite(x + y)) return p;
+  const k = LEAN * (1 - off * off) ** 2;
+  return { x: p.x + (x - p.x) * k, y: p.y + (y - p.y) * k };
 }
 
 /** Along the way it takes by itself: 0 … 1, off slowly and in slowly, never stopping between. */
@@ -199,6 +215,8 @@ export const HOLD_MS = 400;
 export type Verdict =
   /** Not known yet: the page has the event. */
   | 'wait'
+  /** It has rested on the animal: the lens is open, and still nobody's until it moves. */
+  | 'rest'
   /** The page's, until the finger leaves. */
   | 'page'
   /** The lens's, until the finger leaves. */
@@ -207,9 +225,10 @@ export type Verdict =
   | 'tap';
 
 /**
- * One finger, from the glass to the air. It answers once and keeps to it: a finger that sets out up
- * or down is the page's whatever it does next, one that sets out sideways over the animal, or has
- * rested on it long enough for the lens to have opened beneath it, is the lens's.
+ * One finger, from the glass to the air. Its first clear move decides, once: over the animal a
+ * sideways one is the lens's, wherever it goes next. Up or down is the page's, and after a rest too,
+ * though the lens has opened under it by then: the page has been given every event until that move,
+ * so it has the whole stroke. A diagonal is the page's too, unless it has rested.
  */
 export function createTouchGate() {
   let x = 0, y = 0, at = 0, verdict: Verdict = 'page', down = false;
@@ -223,22 +242,22 @@ export function createTouchGate() {
       return verdict;
     },
     move(px: number, py: number): Verdict {
-      if (verdict !== 'wait') return verdict;
+      if (verdict !== 'wait' && verdict !== 'rest') return verdict;
       const dx = Math.abs(px - x), dy = Math.abs(py - y);
-      if (Math.hypot(dx, dy) < STILL) return 'wait';
-      return (verdict = dx > dy * 1.3 ? 'lens' : 'page');
+      if (Math.hypot(dx, dy) < STILL) return verdict;
+      return (verdict = (verdict === 'rest' ? dy <= dx * 1.3 : dx > dy * 1.3) ? 'lens' : 'page');
     },
     /** Has it rested long enough? Asked by a timer; true once. */
     rest(now: number): boolean {
       if (!down || verdict !== 'wait' || now - at < HOLD_MS - 5) return false;
-      verdict = 'lens';
+      verdict = 'rest';
       return true;
     },
     up(): Verdict {
       const was = verdict;
       down = false;
       verdict = 'page';
-      return was === 'wait' ? 'tap' : was;
+      return was === 'wait' ? 'tap' : was === 'rest' ? 'lens' : was;
     },
     cancel() { down = false; verdict = 'page'; }
   };

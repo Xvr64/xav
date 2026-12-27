@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildWhaleGeometry, SPINE_NODES } from './whale3dAnatomy.ts';
 import { qAxisAngle, qSlerp } from './whale3dPose.ts';
 import { LOFTS, WIRE_FROM, lensComposite, meshLines, spineQuads } from './whaleLensShader.ts';
-import { BODY_POINTS, CLOSE, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, liftTime, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside } from './whaleLensGate.ts';
+import { BODY_POINTS, CLOSE, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, liftTime, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, wayAt } from './whaleLensGate.ts';
 
 test('every line of the wire is an edge of the whale\'s own mesh', () => {
   const g = buildWhaleGeometry();
@@ -176,18 +176,41 @@ test('the lens opens and closes within its bounds, and the body never outlasts t
 
 test('the eye is drawn whole or not at all, and never pops', () => {
   const l = { ...newLens(), x: 200, y: 300, r: 84 };
-  const eye = (away) => [Float32Array.of(200 + away - 14, 300, 200 + away + 14, 300, 200 + away, 294, 200 + away, 305), newEye()];
+  const eye = (away) => Float32Array.of(200 + away - 14, 300, 200 + away + 14, 300, 200 + away, 294, 200 + away, 305);
   const inside = 84 * EYE_WITHIN - 14;
-  for (let i = 0; i < 30; i++) stepEye(l, 1 / 60, eye(inside + 1));
-  assert.equal(l.eye, 0, 'part of it is outside');
+  for (let i = 0; i < 30; i++) stepEye(l, 1 / 60, 0, eye(inside + 1));
+  assert.equal(l.eyes[0].there, 0, 'part of it is outside');
   let last = 0, frames = 0;
-  for (let i = 0; i < 30; i++) { const e = stepEye(l, 1 / 30, eye(inside - 1)); assert.ok(e >= last && e - last < 0.25); if (e > last) frames++; last = e; }
+  for (let i = 0; i < 30; i++) { const e = stepEye(l, 1 / 30, 0, eye(inside - 1)); assert.ok(e >= last && e - last < 0.25); if (e > last) frames++; last = e; }
   assert.ok(last === 1 && frames >= 4, `${frames} frames`);
-  assert.ok(stepEye(l, 1 / 60, eye(inside + 2)) < 1);
-  assert.equal(stepEye({ ...l, eye: 1 }, 1 / 60, eye(84 - 13)), 0, 'gone before the rim could cut it');
+  // The other whale's eye at the rim, or none on this side, is its own affair
+  assert.equal(stepEye(l, 1 / 30, 1, eye(80)), 0);
+  assert.equal(stepEye(l, 1 / 30, 1, newEye()), 0);
+  assert.equal(stepEye(l, 1 / 30, 0, eye(inside - 1)), 1);
+  assert.ok(stepEye(l, 1 / 60, 0, eye(inside + 2)) < 1);
+  // Going by at the lens's own speeds and twice them, it has faded before the rim is there, over several frames
+  for (const speed of [100, 250, 400, 800]) for (const fps of [30, 60]) {
+    const by = { ...newLens(), x: 200, y: 300, r: 150 }, seen = [];
+    for (let away = -10; away < 200; away += speed / fps) { const e = stepEye(by, 1 / fps, 0, Float32Array.of(150 + away, 340, 250 + away, 340, 200 + away, 320, 200 + away, 358)); seen.push([e, by.eyes[0].slack]); }
+    const top = seen.findLastIndex(([e]) => e > 0.99), gone = seen.findIndex(([e], i) => i > top && e === 0);
+    if (speed <= 400) assert.ok(top > 0, `it comes in at ${speed} px/s`);
+    if (top < 0) continue;
+    assert.ok(seen[gone][1] > -speed / fps && gone - top >= Math.floor(EYE_OUT * fps), `${speed} px/s at ${fps}: ${gone - top} frames, ${seen[gone][1].toFixed(0)} px to spare`);
+    for (const [e, slack] of seen) assert.ok(e === 0 || slack >= 0, 'never cut');
+  }
 });
 
-test('a tap, a hold, a sideways drag and a swipe are told apart, once and for good', () => {
+test('its own way goes nearer the eye and slower past it, and never back', () => {
+  const b = level(), eye = Float32Array.of(390, 440, 480, 440, 435, 425, 435, 455), at = 13.7;
+  assert.deepEqual(wayAt(b, 30, eye, at), spineAt(b, 30));
+  assert.deepEqual(wayAt(b, at, newEye(), at), spineAt(b, at), 'no eye on this side');
+  assert.ok(wayAt(b, at, eye, at).y > 415);
+  let last = wayAt(b, 0, eye, at), least = Infinity, most = 0;
+  for (let n = 0.1; n < 40; n += 0.1) { const p = wayAt(b, n, eye, at), d = p.x - last.x; assert.ok(d > 0, `node ${n}`); least = Math.min(least, d); most = Math.max(most, Math.hypot(d, p.y - last.y)); last = p; }
+  assert.ok(least < 0.1 * (800 / 47) * 0.5 && most < 0.1 * (800 / 47) * 1.6, `${least} ${most}`);
+});
+
+test('a tap, a rest, a sideways drag and a swipe are told apart, once and for good', () => {
   const g = createTouchGate();
   // Tap
   assert.equal(g.down(200, 400, 0, true), 'wait');
@@ -208,11 +231,23 @@ test('a tap, a hold, a sideways drag and a swipe are told apart, once and for go
   assert.equal(g.move(212, 403), 'lens');
   assert.equal(g.move(214, 600), 'lens');
   assert.equal(g.up(), 'lens');
-  // Hold
-  g.down(200, 400, 0, true);
-  assert.equal(g.rest(HOLD_MS - 60), false);
-  assert.equal(g.rest(HOLD_MS), true);
-  assert.equal(g.move(200, 460), 'lens');
+  // A rest opens it; then the first clear move decides. Up or down: the page's, for good
+  const rest = () => { g.down(200, 400, 0, true); assert.equal(g.move(202, 403), 'wait'); assert.equal(g.rest(HOLD_MS - 60), false); assert.equal(g.rest(HOLD_MS), true); assert.equal(g.rest(HOLD_MS), false); };
+  rest();
+  assert.equal(g.move(203, 404), 'rest', 'the tremor of a still finger decides nothing');
+  assert.equal(g.move(202, 390), 'page');
+  assert.equal(g.move(300, 390), 'page');
+  assert.equal(g.up(), 'page');
+  // Sideways, or not clearly up or down: the lens's, and then in every direction
+  rest();
+  assert.equal(g.move(212, 403), 'lens');
+  assert.equal(g.move(212, 200), 'lens');
+  assert.equal(g.up(), 'lens');
+  rest();
+  assert.equal(g.move(210, 410), 'lens');
+  g.up();
+  // Lifted without a move: it was the lens's, not a tap
+  rest();
   assert.equal(g.up(), 'lens');
   // Off the animal nothing is asked of it; a second finger ends it
   assert.equal(g.down(200, 400, 0, false), 'page');

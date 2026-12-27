@@ -146,7 +146,8 @@ uniform vec2 uPictureAt;          // the picture's lower left corner on the canv
 uniform float uPx;                // device px in a CSS px
 uniform vec4 uCopy[${LENS_COPY}]; // left, top, right, bottom of the lines near the lens, device px
 uniform int uCopies;
-uniform vec2 uThere;              // how much of the lens is there, and of the eye in it
+uniform float uThere;             // how much of the lens is there
+uniform vec3 uEyeIn[2];           // each whale's eye: its place from the top left, device px, and how much of it is there
 uniform int uLines;               // the first of them are the chapter's own; the rest is the fixed furniture
 const vec3 DEEP = vec3(20.0, 34.0, 84.0) / 255.0;
 // The palest the skin gets, at the heart and at the rim: always below the wire and the spine
@@ -195,13 +196,14 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
     copy = max(copy, 1.0 - smoothstep(1.0, i < uLines ? 12.0 : 41.0, length(out2) / uPx));
   }
   // As it goes, the cells go back to characters one by one, whatever they held
-  if (cellHash(vec2(cell), 3.0) >= uThere.x) return false;
+  if (cellHash(vec2(cell), 3.0) >= uThere) return false;
   ivec2 at = ivec2(floor(gl_FragCoord.xy - uPictureAt));
   // The eye is never cut: its cells are characters until all of it is in the lens, then it comes in as one
   bool eyed = false;
   vec2 low = vec2(vec2(cell).x * uCell.x, uCanvasH - (vec2(cell).y + 1.0) * uCell.y) - uPictureAt;
   for (int i = 0; i < 9; i++) if (texelFetch(uEyes, ivec2(low + uCell * vec2(i % 3, i / 3) * 0.5), 0).g > 0.02) eyed = true;
-  if (eyed && uThere.y <= 0.0) return false;
+  float eyeIn = uEyeIn[distance(mid, uEyeIn[0].xy) <= distance(mid, uEyeIn[1].xy) ? 0 : 1].z;
+  if (eyed && eyeIn <= 0.0) return false;
   vec4 p = texelFetch(uPicture, at, 0);
   float tone = p.r / max(p.a, 0.01);
 
@@ -248,7 +250,7 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
     eye = mix(mix(eye, PUPIL, part.a), BONE, part.b) * mix(1.0, 0.36, copy);
     o = mix(o, vec4(eye, 1.0), e.g);
   }
-  if (eyed && uThere.y < 1.0) o = mix(character(fc, cell, c, gi), o, uThere.y);
+  if (eyed && eyeIn < 1.0) o = mix(character(fc, cell, c, gi), o, eyeIn);
   o = hush(o, copy);
   return true;
 }

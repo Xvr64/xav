@@ -11,7 +11,8 @@
  * if it were not there. Whose gesture it is and how it moves is decided in whaleLensGate.ts.
  *
  *   mouse     over the animal a pinhole; press and it opens, drag and it follows, let go and it shuts
- *   finger    a tap opens it there and sends it from snout to tail; a sideways drag, or a rest on the animal, steers it
+ *   finger    a tap opens it there and sends it from snout to tail; a sideways drag steers it, also after a rest
+ *             on the animal, which opens it; up or down is always the page's
  *   keyboard  the chapter's hidden control opens it, Left and Right move it, Escape shuts it
  *   nobody    until it is first used it passes along the whale by itself, now and then
  *
@@ -30,7 +31,7 @@ import { orientWhale, qRotate, skinFrames, skinVertex, vNorm } from './whale3dPo
 import { QUAD_VS, SKIN_GLSL, WHALE_FS, WHALE_VS, compositeShader, glyphIndex, type WhaleAsciiRenderer, type WhaleLensLayer, type WhaleState } from './whale3dRenderer';
 import { whaleCrew, type WhaleCrew, type WhaleFrame } from './whaleCrew';
 import { openWater } from './whaleEye';
-import { HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, type Eye, type Lens } from './whaleLensGate';
+import { HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, wayAt, type Eye, type Lens } from './whaleLensGate';
 import { LENS_COPY, SPARKS, SPARK_FRAGMENT, SPARK_VERTEX, SPINE_FRAGMENT, WIRE_FRAGMENT, WIRE_FROM, lensComposite, meshLines, spineQuads, spineVertex, wireVertex } from './whaleLensShader';
 
 const NARROW = 768;
@@ -70,7 +71,8 @@ class LensPicture implements WhaleLensLayer {
   private readonly buffer = new THREE.Vector2();
   private linked: 'no' | 'linking' | 'yes' = 'no';
   private restores = 0;
-  private lens = { x: 0, y: 0, r: 0, wire: 0, there: 1, eye: 0 };
+  private lens = { x: 0, y: 0, r: 0, wire: 0, there: 1 };
+  private readonly eyes = [new THREE.Vector3(), new THREE.Vector3()];
   private room = 1;
   /** CSS px to a world unit, one unit from the camera. */
   private unit = 1;
@@ -87,7 +89,7 @@ class LensPicture implements WhaleLensLayer {
         ...composite.uniforms,
         uPicture: { value: this.target.textures[0] }, uEyes: { value: this.target.textures[1] },
         uLens: { value: new THREE.Vector4() }, uPictureAt: { value: new THREE.Vector2() },
-        uPx: { value: 1 }, uCopy: { value: this.copy }, uCopies: { value: 0 }, uLines: { value: 0 }, uThere: { value: new THREE.Vector2(1, 0) }
+        uPx: { value: 1 }, uCopy: { value: this.copy }, uCopies: { value: 0 }, uLines: { value: 0 }, uThere: { value: 1 }, uEyeIn: { value: [new THREE.Vector3(), new THREE.Vector3()] }
       }
     });
     for (const t of this.target.textures) { t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; }
@@ -167,8 +169,10 @@ class LensPicture implements WhaleLensLayer {
   }
 
   /** The lens for this frame. `room` is the widest it opens here: its picture is made once for that. */
-  show(lens: Lens, room: number, lines: readonly Box[], fixed: readonly Box[], within: (whale: number) => boolean) {
-    this.lens.x = lens.x; this.lens.y = lens.y; this.lens.r = lens.r; this.lens.wire = lens.wire; this.lens.there = lens.there; this.lens.eye = lens.eye;
+  show(lens: Lens, eyes: readonly Eye[], room: number, lines: readonly Box[], fixed: readonly Box[], within: (whale: number) => boolean) {
+    this.lens.x = lens.x; this.lens.y = lens.y; this.lens.r = lens.r; this.lens.wire = lens.wire; this.lens.there = lens.there;
+    // An eye out of sight is far from every cell
+    eyes.forEach((e, i) => { const seen = Number.isFinite(e[0] + e[1]); this.eyes[i].set(seen ? (e[0] + e[2]) / 2 : -1e5, seen ? (e[1] + e[3]) / 2 : -1e5, seen ? lens.eyes[i].there : 0); });
     this.room = room;
     this.open = lens.r >= 1;
     if (!this.open) return;
@@ -191,7 +195,8 @@ class LensPicture implements WhaleLensLayer {
     const { ascii, camera, target } = this, r = ascii.renderer, u = this.composite.uniforms;
     const { width, height, dpr } = ascii.size, { x, y, r: radius, wire } = this.lens;
     u.uLens.value.set(x * dpr, y * dpr, radius * dpr, wire);
-    u.uThere.value.set(this.lens.there, this.lens.eye);
+    u.uThere.value = this.lens.there;
+    this.eyes.forEach((e, i) => u.uEyeIn.value[i].set(e.x * dpr, e.y * dpr, e.z));
     u.uPx.value = dpr;
     if (radius < 1) return;
     const side = Math.ceil((this.room + MARGIN) * dpr) * 2;
@@ -500,7 +505,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
         if (mode !== 'shut') sizeLens(lens, radius, mode === 'idle' ? 0.8 : undefined);
         stepLens(lens, still || dt, to.x, to.y, lag);
       }
-      stepEye(lens, still || dt, eyes);
+      stepEyes(still || dt);
       if (spark.on) { spark.age += dt; if (spark.age > 1.1) spark.on = false; }
     }
     show(layer);
@@ -509,8 +514,9 @@ export function arrive(_host: { changed(): void }): MomentScene {
     crew.fullRate = live && !narrow() && !f.reduced;
     if (gone && lens.r <= 0) { crew.overlay = false; end(); }
   };
+  const stepEyes = (dt: number) => { stepEye(lens, dt, 0, eyes[0]); stepEye(lens, dt, 1, eyes[1]); };
   const show = (layer: LensPicture) => {
-    layer.show(lens, Math.max(size(FULL), size(STILL_R)), readingZones.read(), fixedCopy.rects,
+    layer.show(lens, eyes, Math.max(size(FULL), size(STILL_R)), readingZones.read(), fixedCopy.rects,
       // The other whale is not drawn for a lens it is nowhere near
       (i) => (holdOn(bodies[i], lens.x, lens.y)?.off ?? Infinity) < lens.r + 70);
     layer.flash(spark.on ? light : null);
@@ -556,7 +562,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
       if (t > first + lasts + 0.15) shut(mode === 'idle' ? 0.8 : undefined);
     } else if (mode === 'keys') lag = 0.14;
     else return lens;
-    const p = spineAt(bodies[whale], node);
+    const p = mode === 'keys' ? spineAt(bodies[whale], node) : wayAt(bodies[whale], node, eyes[whale], EYE_S * (SPINE - 1));
     if (!Number.isFinite(p.x + p.y)) { shut(); return lens; }
     return p;
   };
@@ -613,11 +619,11 @@ export function arrive(_host: { changed(): void }): MomentScene {
     }
     if (e.type === 'touchmove') {
       const was = finger.verdict, now = finger.move(t.clientX, t.clientY);
-      if (now !== 'lens') { if (now === 'page') clearTimeout(restTimer); return false; }
-      if (was === 'wait') {
-        clearTimeout(restTimer);
+      if (now !== was) clearTimeout(restTimer);
+      if (now !== 'lens') { if (now === 'page' && was === 'rest') letGo(); return false; }
+      if (was !== 'lens') {
         // The page is already scrolling under it: too late to be the lens's
-        if (!e.cancelable) { finger.cancel(); return false; }
+        if (!e.cancelable) { finger.cancel(); letGo(); return false; }
         takeHand(t.clientX, t.clientY, LIFT);
       }
       hand.x = t.clientX; hand.y = t.clientY;
@@ -690,10 +696,10 @@ export function arrive(_host: { changed(): void }): MomentScene {
     for (let n = head; n <= tail; n++) { const { x, y } = spineAt(body, n), c = openWater(readingZones.read(), x, y, 60); if (c > most) { most = c; tapped = n; } }
     for (let t = 0; t <= filmAt; t += 1 / 60) {
       const u = drift((t - t0 - 0.5) / (HELD - t0 - 0.7));
-      const p = spineAt(body, !narrow() ? tail + (head - tail) * u : t < 2 ? tapped + (head - tapped) * drift((t - 0.9) / 1.1) : head + (tail - head) * drift((t - 2) / 2.8));
+      const p = wayAt(body, !narrow() ? tail + (head - tail) * u : t < 2 ? tapped + (head - tapped) * drift((t - 0.9) / 1.1) : head + (tail - head) * drift((t - 2) / 2.8), eyes[filmWay.whale], EYE_S * (SPINE - 1));
       if (t < HELD) sizeLens(lens, t < t0 ? (narrow() ? 0 : PINHOLE) : size(FULL)); else sizeLens(lens, 0);
       stepLens(lens, 1 / 60, t < HELD ? p.x : lens.x, t < HELD ? p.y : lens.y, 0.07);
-      stepEye(lens, 1 / 60, eyes);
+      stepEyes(1 / 60);
     }
     if (filmAt > HELD) Object.assign(spark, { on: true, age: filmAt - HELD, x: lens.x, y: lens.y, r: size(FULL) });
   };
@@ -706,7 +712,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
       wake();
     },
     /** For the checks in a real page. */
-    state: () => ({ mode, whale, node, used, x: lens.x, y: lens.y, r: lens.r, wire: lens.wire, there: lens.there, eye: lens.eye, eyes: eyes.map((e) => Array.from(e)), sparks: spark.on, fullRate: crew.fullRate, overlay: crew.overlay, open: picture?.open ?? false, ready: !!picture, crew: whaleCrew.size, bodies: bodies.map((b) => Array.from(b)) })
+    state: () => ({ mode, whale, node, used, x: lens.x, y: lens.y, r: lens.r, wire: lens.wire, there: lens.there, eye: lens.eyes[whale === 1 ? 1 : 0].there, eyesIn: lens.eyes.map((e) => e.there), eyes: eyes.map((e) => Array.from(e)), sparks: spark.on, fullRate: crew.fullRate, overlay: crew.overlay, open: picture?.open ?? false, ready: !!picture, crew: whaleCrew.size, bodies: bodies.map((b) => Array.from(b)) })
   };
   const unfilm = registerFilm('skin', film);
 
