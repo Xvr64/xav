@@ -168,7 +168,8 @@ export function arrive(host: { changed(): void }): MomentScene {
     top = Math.round((box?.bottom ?? innerHeight) + scrollY - innerHeight);
     const down = scrollY - top;
     lines = readingZones.read().map((r) => ({ left: r.left, top: r.top + down, width: r.width, height: r.height }));
-    for (const r of fixedCopy.rects) lines.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+    // The depth gauge's box is its strokes; the chapter's name stands to their left
+    for (const r of fixedCopy.rects) { const name = r.height > 100 ? 72 : 0; lines.push({ left: r.left - name, top: r.top, width: r.width + name, height: r.height }); }
     heights = tune(water, open);
     wave = plankters(water, top, open);
     const key = `${innerWidth}x${innerHeight}`;
@@ -183,10 +184,11 @@ export function arrive(host: { changed(): void }): MomentScene {
 
   const time = () => film ?? seconds();
   /** The clock the whale beats to. */
-  const beat = () => strokeAt(Number.isFinite(origin) ? (time() - origin) / TURN : 0);
+  const beat = () => strokeAt(still() || !Number.isFinite(origin) ? 0.05 : (time() - origin) / TURN);
   const begin = (turn: number) => {
     origin = seconds() - turn * TURN;
-    begins = origin + TURN;
+    // The first wave leaves the flukes once they are nearly where it starts from
+    begins = origin + TURN * (turn > 0.4 ? 2 : 1);
   };
 
   // --- What is seen ---
@@ -248,7 +250,7 @@ export function arrive(host: { changed(): void }): MomentScene {
     const at = on ?? place(chosen, rungForStep(chosen), 0);
     if (!at) return;
     if (!on) add(at.x, at.y + down, 0.5, GLYPH.plus, TONE.pale);
-    for (let i = 0; i < 12; i++) add(at.x + Math.cos((i / 12) * 6.2832) * 17, at.y + down + Math.sin((i / 12) * 6.2832) * 17, 0.8, GLYPH.dot, TONE.pale);
+    for (let i = 0; i < 8; i++) add(at.x + Math.cos((i / 8) * 6.2832) * 18, at.y + down + Math.sin((i / 8) * 6.2832) * 18, 0.5, GLYPH.dot, TONE.pale);
   };
 
   // --- What is heard ---
