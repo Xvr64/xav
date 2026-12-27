@@ -146,6 +146,7 @@ uniform vec2 uPictureAt;          // the picture's lower left corner on the canv
 uniform float uPx;                // device px in a CSS px
 uniform vec4 uCopy[${LENS_COPY}]; // left, top, right, bottom of the lines near the lens, device px
 uniform int uCopies;
+uniform vec2 uThere;              // how much of the lens is there, and of the eye in it
 uniform int uLines;               // the first of them are the chapter's own; the rest is the fixed furniture
 const vec3 DEEP = vec3(20.0, 34.0, 84.0) / 255.0;
 // The palest the skin gets, at the heart and at the rim: always below the wire and the spine
@@ -169,6 +170,15 @@ vec4 hush(vec4 o, float copy) {
   float light = dot(pow(o.rgb, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
   return vec4(o.rgb * mix(1.0, min(1.0, pow(QUIETEST / max(light, 1e-4), 0.4545)), copy), o.a);
 }
+// The character of a cell as the engraving has it (compositeShader), to come in over
+vec4 character(vec2 fc, ivec2 cell, vec4 c, float gi) {
+  if (c.g <= 0.0 || gi < 0.5) return vec4(0.0);
+  vec2 local = floor(fc - vec2(cell) * uCell), tile = vec2(mod(gi, uAtlasCols), floor(gi / uAtlasCols));
+  bool iris = c.a > 0.05 && c.a < 0.15;
+  float ink = texelFetch(uAtlas, ivec2(tile * uTile + min(local, uTile - 1.0)), 0).a * min(1.0, c.g * uContrast) * uOpacity * (1.0 - uFarFade * c.b);
+  ink = min(1.0, ink * (iris ? 1.0 + uIrisGain : 1.0));
+  return vec4((iris ? mix(vec3(0.72, 0.42, 0.15), vec3(1.0, 0.83, 0.5), smoothstep(0.45, 1.0, c.g)) : mix(uInk, uInkFar, c.b)) * ink, ink);
+}
 bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
   o = vec4(0.0);
   float radius = uLens.z;
@@ -184,14 +194,21 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
     vec2 out2 = max(max(uCopy[i].xy - fc, fc - uCopy[i].zw), 0.0);
     copy = max(copy, 1.0 - smoothstep(1.0, i < uLines ? 12.0 : 41.0, length(out2) / uPx));
   }
+  // As it goes, the cells go back to characters one by one, whatever they held
+  if (cellHash(vec2(cell), 3.0) >= uThere.x) return false;
   ivec2 at = ivec2(floor(gl_FragCoord.xy - uPictureAt));
+  // The eye is never cut: its cells are characters until all of it is in the lens, then it comes in as one
+  bool eyed = false;
+  vec2 low = vec2(vec2(cell).x * uCell.x, uCanvasH - (vec2(cell).y + 1.0) * uCell.y) - uPictureAt;
+  for (int i = 0; i < 9; i++) if (texelFetch(uEyes, ivec2(low + uCell * vec2(i % 3, i / 3) * 0.5), 0).g > 0.02) eyed = true;
+  if (eyed && uThere.y <= 0.0) return false;
   vec4 p = texelFetch(uPicture, at, 0);
   float tone = p.r / max(p.a, 0.01);
 
   // The body rises out of the dark: no bright edge draws a circle on the water
   float share = mix(1.0, QUIET, copy);
   float ring = (1.0 - d) / 0.24;
-  if (ring < 1.0) {
+  if (ring < 1.0 && !eyed) {
     // The rim: the drawing gathers, glyph by glyph, until the cells close
     float level = clamp((c.a - 0.2) / 0.6, 0.0, 1.0);
     bool line = c.a > 0.95;
@@ -218,7 +235,7 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
   // Under the wire the skin turns to glass by the same measure
   float a = p.a * mix(1.0, mix(0.55, 0.94, copy), wire);
   o = vec4(skinTone(tone, share, away) * a, a);
-  vec4 e = texelFetch(uEyes, at, 0);
+  vec4 e = eyed ? texelFetch(uEyes, at, 0) : vec4(0.0);
   float w = p.g * wire * mix(0.74, 0.24, copy) * (1.0 - e.g);
   o = o * (1.0 - w) + vec4(WIRE * w, w);
   float s = p.b * wire * mix(1.0, 0.24, copy) * (1.0 - e.g);
@@ -231,6 +248,7 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
     eye = mix(mix(eye, PUPIL, part.a), BONE, part.b) * mix(1.0, 0.36, copy);
     o = mix(o, vec4(eye, 1.0), e.g);
   }
+  if (eyed && uThere.y < 1.0) o = mix(character(fc, cell, c, gi), o, uThere.y);
   o = hush(o, copy);
   return true;
 }

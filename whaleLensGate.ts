@@ -89,9 +89,38 @@ export function waterBeside(list: Box, words: readonly Box[], below: number, wid
 }
 /** Seconds to swim there: longer the further it must turn (radians), never faster than it can. */
 export const liftTime = (turn: number): number => 2.8 + 3.2 * clamp(turn / Math.PI, 0, 1);
-const LOWER = 1.2;
-/** How far it has come (0 … 1), a frame of `dt` seconds on; back down it goes quicker. */
-export const stepLift = (at: number, dt: number, want: boolean, turn: number): number => clamp(at + (want ? dt / liftTime(turn) : -dt / LOWER), 0, 1);
+/** And back to its own way, quicker. */
+export const lowerTime = (turn: number): number => 1.2 + 1.8 * clamp(turn / Math.PI, 0, 1);
+/** How far it has come (0 … 1), a frame of `dt` seconds on. */
+export const stepLift = (at: number, dt: number, want: boolean, turn: number): number => clamp(at + (want ? dt / liftTime(turn) : -dt / lowerTime(turn)), 0, 1);
+
+type Turn = [number, number, number, number];
+/**
+ * From one heading to another while both go on moving. The way round is chosen once, the shorter one,
+ * and kept until the whale is wholly in one or the other: choosing again on every frame (qSlerp)
+ * would throw it over to the other side when the two pass opposite each other.
+ */
+export function createTurn() {
+  let from: Turn | null = null, to: Turn | null = null;
+  const dot = (a: Turn, b: Turn) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  // The same attitude has two quaternions: each is followed through the one it was
+  const follow = (q: Turn, last: Turn): Turn => (dot(q, last) < 0 ? [-q[0], -q[1], -q[2], -q[3]] : [...q]);
+  return {
+    /** The two headings of this frame. Returns the angle between them, the way it goes (radians). */
+    set(a: Turn, b: Turn, k: number): number {
+      if (k <= 0 || k >= 1) from = to = null;
+      from = from ? follow(a, from) : [...a];
+      to = follow(b, to ?? from);
+      return 2 * Math.acos(clamp(dot(from, to), -1, 1));
+    },
+    at(k: number): Turn {
+      const a = from!, b = to!, angle = Math.acos(clamp(dot(a, b), -1, 1)), s = Math.sin(angle);
+      const [p, q] = s < 1e-4 ? [1 - k, k] : [Math.sin((1 - k) * angle) / s, Math.sin(k * angle) / s];
+      const out = a.map((v, i) => v * p + b[i] * q) as Turn, long = Math.hypot(...out) || 1;
+      return out.map((v) => v / long) as Turn;
+    }
+  };
+}
 /** Off slowly and in slowly, in speed and in acceleration. */
 export const swim = (t: number): number => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
@@ -99,18 +128,21 @@ export const swim = (t: number): number => { const k = clamp(t, 0, 1); return k 
 
 export const GROW = 0.42;
 export const CLOSE = 0.6;
-/** The wire leaves before the lens does, and comes once there is a body to see it in. */
-const WIRE_OUT = 0.2;
+/** The last moments of a closing lens (seconds): what is left of it goes back to characters, all of it together. */
+export const FADE = 0.12;
+/** The wire comes once there is a body to see it in, and stays as long as the body does. */
 const WIRE_IN = 0.34;
 const WIRE_AFTER = 0.16;
 
 export interface Lens {
   x: number; y: number;
-  /** Radius, CSS px, and how far the wire has opened at its heart (0 … 1). */
-  r: number; wire: number;
+  /** Radius, CSS px; how far the wire has opened at its heart; how much of the whole is there (0 … 1). */
+  r: number; wire: number; there: number;
+  /** How much of the eye has come in (0 … 1): stepEye. */
+  eye: number;
   from: number; to: number; t: number; over: number;
 }
-export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, from: 0, to: 0, t: 0, over: GROW });
+export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, there: 1, eye: 0, from: 0, to: 0, t: 0, over: GROW });
 
 /** Set out for another radius from wherever it is now. */
 export function sizeLens(l: Lens, to: number, over = to > 0 ? GROW : CLOSE): void {
@@ -124,15 +156,35 @@ export function stepLens(l: Lens, dt: number, x: number, y: number, lag: number)
   l.y += (y - l.y) * k;
   l.t += dt;
   const closing = l.to < l.from;
-  // The wire has a head start on the way out
-  const wait = closing && l.to === 0 ? 0.12 * Math.min(1, l.over / CLOSE) : 0;
-  const t = clamp((l.t - wait) / l.over, 0, 1);
+  const t = clamp(l.t / l.over, 0, 1);
   const eased = closing ? t * t * (3 - 2 * t) : 1 - (1 - t) ** 3;
   l.r = l.from + (l.to - l.from) * eased;
-  const wants = l.to > 0 && (l.from > 1 || l.t > WIRE_AFTER);
-  l.wire = clamp(l.wire + (wants ? dt / WIRE_IN : l.to > 0 ? 0 : -dt / Math.min(WIRE_OUT, l.over)), 0, 1);
-  if (l.to === 0 && t >= 1) l.r = l.wire = 0;
+  if (l.to > 0 ? l.from > 1 || l.t > WIRE_AFTER : l.wire > 0) l.wire = Math.min(1, l.wire + dt / WIRE_IN);
+  l.there = l.to > 0 ? 1 : clamp((l.over - l.t) / Math.min(FADE, l.over), 0, 1);
+  if (l.to === 0 && t >= 1) l.r = l.wire = l.eye = 0;
   return l;
+}
+
+/** An eye on screen (CSS px): x, y of its two corners and of the top and the bottom of its opening. */
+export type Eye = Float32Array;
+export const newEye = (): Eye => new Float32Array(8).fill(NaN);
+/** The share of the lens an eye must lie in, whole, to be drawn there. */
+export const EYE_WITHIN = 0.85;
+const EYE_IN = 0.16, EYE_OUT = 0.07;
+/**
+ * The eye is the lens's only while all of it is inside; until then it stays characters. It comes in
+ * and goes over a few frames, and is gone before the rim could cut it.
+ */
+export function stepEye(l: Lens, dt: number, eyes: readonly Eye[]): number {
+  let whole = true, cut = false;
+  for (const e of eyes) {
+    let near = Infinity, far = 0;
+    for (let k = 0; k < 8; k += 2) { const d = Math.hypot(e[k] - l.x, e[k + 1] - l.y); near = Math.min(near, d); far = Math.max(far, d); }
+    if (!(near < l.r + 12)) continue;
+    if (far > l.r * EYE_WITHIN) whole = false;
+    if (far > l.r) cut = true;
+  }
+  return (l.eye = cut ? 0 : clamp(l.eye + (whole ? dt / EYE_IN : -dt / EYE_OUT), 0, 1));
 }
 
 /** Along the way it takes by itself: 0 … 1, off slowly and in slowly, never stopping between. */

@@ -25,12 +25,12 @@ import { registerFilm } from './moments';
 import { gestureClaims, type GestureEvent } from './magneticCVState';
 import { fixedCopy, readingZones, whaleStage } from './oceanDirection';
 import { isOpenWaterClick } from './sonarPing';
-import { PART_FLIPPER_L, PART_FLIPPER_R, PART_FLUKE, SPINE_NODES, type V3, bottomAt, buildWhaleGeometry, halfWidthAt, topAt } from './whale3dAnatomy';
-import { orientWhale, qRotate, qSlerp, skinFrames, skinVertex, vNorm } from './whale3dPose';
+import { PART_FLIPPER_L, PART_FLIPPER_R, EYE_S, PART_FLUKE, SPINE_NODES, type V3, bottomAt, buildWhaleGeometry, eyeY, halfWidthAt, topAt } from './whale3dAnatomy';
+import { orientWhale, qRotate, skinFrames, skinVertex, vNorm } from './whale3dPose';
 import { QUAD_VS, SKIN_GLSL, WHALE_FS, WHALE_VS, compositeShader, glyphIndex, type WhaleAsciiRenderer, type WhaleLensLayer, type WhaleState } from './whale3dRenderer';
 import { whaleCrew, type WhaleCrew, type WhaleFrame } from './whaleCrew';
 import { openWater } from './whaleEye';
-import { HOLD_MS, SPINE, clearRun, createTouchGate, drift, holdOn, newBody, newLens, sizeLens, spineAt, stepLens, stepLift, swim, waterBeside, type Lens } from './whaleLensGate';
+import { HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, type Eye, type Lens } from './whaleLensGate';
 import { LENS_COPY, SPARKS, SPARK_FRAGMENT, SPARK_VERTEX, SPINE_FRAGMENT, WIRE_FRAGMENT, WIRE_FROM, lensComposite, meshLines, spineQuads, spineVertex, wireVertex } from './whaleLensShader';
 
 const NARROW = 768;
@@ -70,7 +70,7 @@ class LensPicture implements WhaleLensLayer {
   private readonly buffer = new THREE.Vector2();
   private linked: 'no' | 'linking' | 'yes' = 'no';
   private restores = 0;
-  private lens = { x: 0, y: 0, r: 0, wire: 0 };
+  private lens = { x: 0, y: 0, r: 0, wire: 0, there: 1, eye: 0 };
   private room = 1;
   /** CSS px to a world unit, one unit from the camera. */
   private unit = 1;
@@ -87,7 +87,7 @@ class LensPicture implements WhaleLensLayer {
         ...composite.uniforms,
         uPicture: { value: this.target.textures[0] }, uEyes: { value: this.target.textures[1] },
         uLens: { value: new THREE.Vector4() }, uPictureAt: { value: new THREE.Vector2() },
-        uPx: { value: 1 }, uCopy: { value: this.copy }, uCopies: { value: 0 }, uLines: { value: 0 }
+        uPx: { value: 1 }, uCopy: { value: this.copy }, uCopies: { value: 0 }, uLines: { value: 0 }, uThere: { value: new THREE.Vector2(1, 0) }
       }
     });
     for (const t of this.target.textures) { t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; }
@@ -168,7 +168,7 @@ class LensPicture implements WhaleLensLayer {
 
   /** The lens for this frame. `room` is the widest it opens here: its picture is made once for that. */
   show(lens: Lens, room: number, lines: readonly Box[], fixed: readonly Box[], within: (whale: number) => boolean) {
-    this.lens.x = lens.x; this.lens.y = lens.y; this.lens.r = lens.r; this.lens.wire = lens.wire;
+    this.lens.x = lens.x; this.lens.y = lens.y; this.lens.r = lens.r; this.lens.wire = lens.wire; this.lens.there = lens.there; this.lens.eye = lens.eye;
     this.room = room;
     this.open = lens.r >= 1;
     if (!this.open) return;
@@ -191,6 +191,7 @@ class LensPicture implements WhaleLensLayer {
     const { ascii, camera, target } = this, r = ascii.renderer, u = this.composite.uniforms;
     const { width, height, dpr } = ascii.size, { x, y, r: radius, wire } = this.lens;
     u.uLens.value.set(x * dpr, y * dpr, radius * dpr, wire);
+    u.uThere.value.set(this.lens.there, this.lens.eye);
     u.uPx.value = dpr;
     if (radius < 1) return;
     const side = Math.ceil((this.room + MARGIN) * dpr) * 2;
@@ -258,42 +259,60 @@ function limbVertices(): number[] {
   return (limbs = [...at(PART_FLIPPER_L, 14, [2, 14, 26]), ...at(PART_FLIPPER_R, 14, [2, 14, 26]), ...at(PART_FLUKE, 12, [4, 24, 44])]);
 }
 const point = new THREE.Vector3(), turn = new THREE.Quaternion();
-/** One whale as it is about to be drawn, in CSS px (whaleLensGate.ts, Body). */
-function measure(body: Float32Array, w: WhaleState, f: WhaleFrame) {
-  if (!w?.visible) { body.fill(NaN); return; }
+/** One whale as it is about to be drawn, in CSS px (whaleLensGate.ts, Body), and the eye on the flank it shows. */
+function measure(body: Float32Array, eye: Eye, w: WhaleState, f: WhaleFrame, half: number) {
+  if (!w?.visible) { body.fill(NaN); eye.fill(NaN); return; }
   const cam = f.ascii.camera, g = buildWhaleGeometry(), frames = skinFrames(w.articulation);
   const unit = f.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
   turn.set(...w.quaternion);
-  const put = (n: number, x: number, y: number, z: number, half: number) => {
+  const see = (x: number, y: number, z: number): number => {
     point.set(x, y, z).multiplyScalar(w.scale).applyQuaternion(turn);
     point.x += w.position[0]; point.y += w.position[1]; point.z += w.position[2];
     const depth = Math.max(0.2, -point.applyMatrix4(cam.matrixWorldInverse).z);
     point.applyMatrix4(cam.projectionMatrix);
-    body[n * 3] = ((point.x + 1) * f.width) / 2;
-    body[n * 3 + 1] = ((1 - point.y) * f.height) / 2;
-    body[n * 3 + 2] = (half * w.scale * unit) / depth;
+    point.x = ((point.x + 1) * f.width) / 2;
+    point.y = ((1 - point.y) * f.height) / 2;
+    return (w.scale * unit) / depth;
+  };
+  const put = (n: number, x: number, y: number, z: number, half: number) => {
+    const long = see(x, y, z);
+    body[n * 3] = point.x;
+    body[n * 3 + 1] = point.y;
+    body[n * 3 + 2] = half * long;
   };
   for (let n = 0; n < SPINE; n++) {
     const s = n / (SPINE_NODES - 1);
     put(n, frames.p[n * 4], frames.p[n * 4 + 1], frames.p[n * 4 + 2], (halfWidthAt(s) + (topAt(s) + bottomAt(s)) / 2) / 2);
   }
   limbVertices().forEach((v, k) => { const p = skinVertex(frames, g, v); put(SPINE + k, p[0], p[1], p[2], k < 6 ? 0.026 : 0.03); });
+  const at = EYE_S * (SPINE_NODES - 1), n = Math.floor(at), t = at - n, { p, q } = frames;
+  const flank = (qRotate(w.quaternion, [1, 0, 0])[2] > 0 ? 1 : -1) * halfWidthAt(EYE_S) * 0.96;
+  // Its corners along the body, its lids across it
+  [[-1, 0], [1, 0], [0, 0.4], [0, -0.35]].forEach(([along, up], k) => {
+    const side = qRotate([q[n * 4], q[n * 4 + 1], q[n * 4 + 2], q[n * 4 + 3]], [flank, eyeY() + up * half, along * half]);
+    const [x, y, z] = [0, 1, 2].map((i) => p[n * 4 + i] + (p[n * 4 + 4 + i] - p[n * 4 + i]) * t + side[i]);
+    see(x, y, z);
+    eye[k * 2] = point.x; eye[k * 2 + 1] = point.y;
+  });
 }
 
 // ---- On a phone, the whale in open water ----------------------------------------------------------
 
 /**
  * Its place there: which node of the spine is held where in the water, how steeply it heads down,
- * how far its head is turned toward the visitor, how its back leans, and its depth. It keeps its own
+ * how far its head is turned toward the visitor, how its back leans, its depth, and the least water
+ * between its jaw and the title below, a little more of it on a
+ * wider phone, whose animal is longer in water no taller. It keeps its own
  * size, its own strokes and a slow drift.
  */
-const LIFT_POSE = { node: 17, across: 0.46, down: 0.52, pitch: 0.42, yaw: 0.22, lean: 0.35, depth: -0.1 };
+const LIFT_POSE = { node: 17, across: 0.46, down: 0.52, pitch: 0.42, yaw: 0.22, lean: 0.35, depth: -0.1, above: 20 };
 /**
  * The nearer whale's way up and back. It outlasts the chapter by the second it takes to give the
  * animal back, and a visitor who returns meanwhile finds it where it is.
  */
 const lift = (() => {
   let water: Box | null = null, top = 0, scroll = 0, wanted = false, cut = false, amount = 0, clock = 0;
+  const turning = createTurn();
   const crew: WhaleCrew = {
     overlay: false,
     fullRate: false,
@@ -308,22 +327,26 @@ const lift = (() => {
       const pitch = p.pitch + 0.035 * Math.sin(seconds * 0.41) * sway, yaw = p.yaw + 0.05 * Math.sin(seconds * 0.29 + 1) * sway;
       const nose: V3 = vNorm([-Math.cos(pitch) * Math.cos(yaw), -Math.sin(pitch), Math.cos(pitch) * Math.sin(yaw)]);
       const there = orientWhale(nose, [-Math.sin(pitch), Math.cos(pitch), p.lean]);
-      const apart = 2 * Math.acos(Math.min(1, Math.abs(there.reduce((sum, v, i) => sum + v * w.quaternion[i], 0))));
+      const apart = turning.set(w.quaternion, there, amount);
       // Long unseen on its way back, it is back
       amount = reduced || cut ? Number(want) : stepLift(amount, want ? Math.min(0.25, dt) : dt, want, apart);
       if (!wanted && amount <= 0) { whaleCrew.delete(crew); return; }
       const k = swim(amount), far = (camera.z - p.depth) / camera.z;
       if (k <= 0) return;
       const x = water.left + water.width * p.across + 9 * Math.sin(seconds * 0.37) * sway;
-      // The longer animal is held higher, its jaw off the title below; and a page the browser has moved
-      // (to a control it gives the focus) does not take it off the screen
-      const held = Math.min(water.height * p.down, water.height - 0.19 * camera.px * w.scale - 7);
+      const spine = skinFrames(w.articulation).p, px = (camera.px * w.scale) / far;
+      const node = (n: number): V3 => qRotate(there, [spine[n * 4], spine[n * 4 + 1], spine[n * 4 + 2]]);
+      const reach = node(p.node).map((v) => v * w.scale);
+      // From there down to its lowest line, the snout to the shoulders
+      let low = 0;
+      for (let n = 1; n < 24; n++) { const s = n / (SPINE_NODES - 1); low = Math.max(low, reach[1] / w.scale - node(n)[1] + Math.max(topAt(s), bottomAt(s))); }
+      const above = p.above + Math.max(0, Math.min(26, (width - 390) * 0.65));
+      const held = Math.min(water.height * p.down, water.height - low * px - above);
+      // A page the browser has moved (to a control it gives the focus) does not take it off the screen
       const y = Math.max(150, Math.min(height - 150, water.top + top - scroll + held)) + 7 * Math.cos(seconds * 0.53) * sway;
-      const spine = skinFrames(w.articulation).p, n = p.node * 4;
-      const reach = qRotate(there, [spine[n] * w.scale, spine[n + 1] * w.scale, spine[n + 2] * w.scale]);
       const at: V3 = [((x / width) * 2 - 1) * camera.halfW * far - reach[0], (1 - (y / height) * 2) * camera.halfH * far - reach[1], p.depth - reach[2]];
       w.position = w.position.map((v, i) => v + (at[i] - v) * k) as V3;
-      w.quaternion = qSlerp(w.quaternion, there, k);
+      w.quaternion = turning.at(k);
       ascii.setWhale(0, w);
     }
   };
@@ -356,7 +379,7 @@ type Mode = 'shut' | 'pin' | 'hold' | 'roam' | 'idle' | 'keys' | 'film';
 let used = false;
 
 export function arrive(_host: { changed(): void }): MomentScene {
-  const bodies = [newBody(), newBody()];
+  const bodies = [newBody(), newBody()], eyes = [newEye(), newEye()];
   let lens = newLens();
   let mode: Mode = 'shut', whale = 0, node = 24, radius = 0, lag = 0.07;
   /** A new place too far to glide to: it shuts here first, then opens there. */
@@ -460,7 +483,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
     const layer = (picture = (f.ascii.lens as LensPicture | null) ?? new LensPicture(f.ascii));
     f.ascii.lens = layer;
     if (!layer.ready()) { if (lens.r > 0) drop(); if (f.reduced) requestAnimationFrame(wake); return; }
-    bodies.forEach((b, i) => measure(b, f.whales[i], f));
+    bodies.forEach((b, i) => measure(b, eyes[i], f.whales[i], f, f.ascii.bodies.whales[i].material.uniforms.uEyeAt.value.z));
 
     if (mode === 'film') playFilm(f, layer);
     else {
@@ -477,6 +500,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
         if (mode !== 'shut') sizeLens(lens, radius, mode === 'idle' ? 0.8 : undefined);
         stepLens(lens, still || dt, to.x, to.y, lag);
       }
+      stepEye(lens, still || dt, eyes);
       if (spark.on) { spark.age += dt; if (spark.age > 1.1) spark.on = false; }
     }
     show(layer);
@@ -669,6 +693,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
       const p = spineAt(body, !narrow() ? tail + (head - tail) * u : t < 2 ? tapped + (head - tapped) * drift((t - 0.9) / 1.1) : head + (tail - head) * drift((t - 2) / 2.8));
       if (t < HELD) sizeLens(lens, t < t0 ? (narrow() ? 0 : PINHOLE) : size(FULL)); else sizeLens(lens, 0);
       stepLens(lens, 1 / 60, t < HELD ? p.x : lens.x, t < HELD ? p.y : lens.y, 0.07);
+      stepEye(lens, 1 / 60, eyes);
     }
     if (filmAt > HELD) Object.assign(spark, { on: true, age: filmAt - HELD, x: lens.x, y: lens.y, r: size(FULL) });
   };
@@ -681,7 +706,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
       wake();
     },
     /** For the checks in a real page. */
-    state: () => ({ mode, whale, node, used, x: lens.x, y: lens.y, r: lens.r, wire: lens.wire, sparks: spark.on, fullRate: crew.fullRate, overlay: crew.overlay, open: picture?.open ?? false, ready: !!picture, crew: whaleCrew.size, bodies: bodies.map((b) => Array.from(b)) })
+    state: () => ({ mode, whale, node, used, x: lens.x, y: lens.y, r: lens.r, wire: lens.wire, there: lens.there, eye: lens.eye, eyes: eyes.map((e) => Array.from(e)), sparks: spark.on, fullRate: crew.fullRate, overlay: crew.overlay, open: picture?.open ?? false, ready: !!picture, crew: whaleCrew.size, bodies: bodies.map((b) => Array.from(b)) })
   };
   const unfilm = registerFilm('skin', film);
 

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildWhaleGeometry, SPINE_NODES } from './whale3dAnatomy.ts';
+import { qAxisAngle, qSlerp } from './whale3dPose.ts';
 import { LOFTS, WIRE_FROM, lensComposite, meshLines, spineQuads } from './whaleLensShader.ts';
-import { BODY_POINTS, CLOSE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, drift, holdOn, newBody, liftTime, newLens, sizeLens, spineAt, stepLens, stepLift, swim, waterBeside } from './whaleLensGate.ts';
+import { BODY_POINTS, CLOSE, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, liftTime, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside } from './whaleLensGate.ts';
 
 test('every line of the wire is an edge of the whale\'s own mesh', () => {
   const g = buildWhaleGeometry();
@@ -119,13 +120,38 @@ test('the whale swims up and back without a jump, slower the further it turns', 
   const go = (seconds, want) => { for (let t = 0; t < seconds; t += 1 / 30) { at = stepLift(at, 1 / 30, want, 0.5); most = Math.max(most, Math.abs(swim(at) - last)); last = swim(at); } };
   go(1.4, true); go(0.3, false); go(6, true);
   assert.equal(last, 1);
-  go(2, false);
+  go(3, false);
   assert.equal(last, 0);
   assert.ok(most < 0.06, `${most} of the way in one frame`);
   assert.equal(stepLift(1, 30, false, 0), 0, 'long unseen, it is back');
 });
 
-test('the lens opens and closes within its bounds, the wire first out', () => {
+test('it never flips when its own heading passes opposite the one it is held in', () => {
+  const degrees = (a, b) => (2 * Math.acos(Math.min(1, Math.abs(a.reduce((n, v, i) => n + v * b[i], 0)))) * 180) / Math.PI;
+  const there = qAxisAngle([0, 1, 0], 0);
+  // Its free swim turns from 150 to 210 degrees away during the blend; the quaternion's own sign also changes at whim
+  const run = (up, blend) => {
+    let at = up ? 0 : 1, last = null, most = 0;
+    for (let i = 0; i < 240; i++) {
+      const free = qAxisAngle([0.1, 0.99, 0.05], ((150 + Math.min(60, i * (up ? 0.5 : 1))) * Math.PI) / 180);
+      const q = blend(i % 7 === 3 ? free.map((v) => -v) : free, at, (turn) => { at = stepLift(at, 1 / 30, up, turn); return swim(at); });
+      if (last) most = Math.max(most, degrees(q, last));
+      last = q;
+    }
+    assert.equal(at, up ? 1 : 0, 'it arrives');
+    assert.ok(degrees(last, up ? there : qAxisAngle([0.1, 0.99, 0.05], (210 * Math.PI) / 180)) < 0.5, 'where it should');
+    return most;
+  };
+  for (const up of [true, false]) {
+    const turning = createTurn();
+    const held = run(up, (free, at, step) => { const turn = turning.set(free, there, at); return turning.at(step(turn)); });
+    const chosen = run(up, (free, at, step) => qSlerp(free, there, step(Math.PI)));
+    assert.ok(held < 8, `${held.toFixed(1)} degrees in one frame`);
+    assert.ok(chosen > 30, `the case is a real one: choosing every frame throws it ${chosen.toFixed(1)} degrees`);
+  }
+});
+
+test('the lens opens and closes within its bounds, and the body never outlasts the wire', () => {
   const run = (l, seconds, dt = 1 / 60) => { const out = []; for (let t = 0; t < seconds; t += dt) { stepLens(l, dt, 10, 20, 0.06); out.push([l.r, l.wire]); } return out; };
   const l = newLens();
   sizeLens(l, 150);
@@ -135,14 +161,30 @@ test('the lens opens and closes within its bounds, the wire first out', () => {
   run(l, 0.6);
   assert.equal(l.wire, 1);
   sizeLens(l, 0);
-  const out = run(l, CLOSE + 0.2);
+  const out = [];
+  for (let t = 0; t < CLOSE + 0.2; t += 1 / 60) { stepLens(l, 1 / 60, 10, 20, 0.06); out.push([l.r, l.wire, l.there]); }
   for (let i = 1; i < out.length; i++) assert.ok(out[i][0] <= out[i - 1][0] && out[i][1] <= out[i - 1][1] && out[i][0] >= 0 && out[i][1] >= 0);
-  assert.ok(out[Math.round(0.21 * 60)][1] === 0 && out[Math.round(0.21 * 60)][0] > 120, 'the wire has gone while the lens is still wide');
+  for (const [r, wire, there] of out) assert.ok(r === 0 || wire === 1, `the wire is whole at ${r} px`);
+  out.forEach(([r, , there], i) => { if ((i + 1) / 60 < CLOSE - FADE - 1e-6) assert.equal(there, 1); else if (r) assert.ok(there < 1 + 1e-9); });
+  assert.ok(out.some(([r, , there]) => r > 0 && there > 0 && there < 1), 'it goes over a few frames');
   assert.deepEqual([l.r, l.wire], [0, 0]);
   // Interrupted half way, a long frame, the same goal twice: never out of bounds, never a jump
   sizeLens(l, 150); run(l, 0.2); const mid = l.r;
   sizeLens(l, 0); stepLens(l, 1e-4, 0, 0, 0.06); assert.ok(Math.abs(l.r - mid) < 1);
   sizeLens(l, 84); sizeLens(l, 84); stepLens(l, 9, 0, 0, 0.06); assert.equal(l.r, 84);
+});
+
+test('the eye is drawn whole or not at all, and never pops', () => {
+  const l = { ...newLens(), x: 200, y: 300, r: 84 };
+  const eye = (away) => [Float32Array.of(200 + away - 14, 300, 200 + away + 14, 300, 200 + away, 294, 200 + away, 305), newEye()];
+  const inside = 84 * EYE_WITHIN - 14;
+  for (let i = 0; i < 30; i++) stepEye(l, 1 / 60, eye(inside + 1));
+  assert.equal(l.eye, 0, 'part of it is outside');
+  let last = 0, frames = 0;
+  for (let i = 0; i < 30; i++) { const e = stepEye(l, 1 / 30, eye(inside - 1)); assert.ok(e >= last && e - last < 0.25); if (e > last) frames++; last = e; }
+  assert.ok(last === 1 && frames >= 4, `${frames} frames`);
+  assert.ok(stepEye(l, 1 / 60, eye(inside + 2)) < 1);
+  assert.equal(stepEye({ ...l, eye: 1 }, 1 / 60, eye(84 - 13)), 0, 'gone before the rim could cut it');
 });
 
 test('a tap, a hold, a sideways drag and a swipe are told apart, once and for good', () => {
