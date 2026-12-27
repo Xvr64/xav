@@ -19,7 +19,7 @@
  */
 import { ambientCamera } from './ambientWhaleScene.ts';
 import { EYE_S, eyeY, FLIPPER_PIVOT_R, FLIPPER_ROOT_S, halfWidthAt, monotoneCurve, type V3 } from './whale3dAnatomy.ts';
-import { articulate, blendArticulation, orientWhale, qRotate, qSlerp, scull, skinFrames, vNorm, type Articulation, type Quat, type SkinnedFrames } from './whale3dPose.ts';
+import { articulate, blendArticulation, orientWhale, qRotate, scull, skinFrames, vNorm, type Articulation, type Quat, type SkinnedFrames } from './whale3dPose.ts';
 import { eyePortrait } from './whaleEye.ts';
 import type { PassageSample, PassageWhalePose } from './whalePassageScene.ts';
 import { WHALE_RIG } from './whaleRig.ts';
@@ -233,16 +233,19 @@ function choreographed(t: number, v: View): PassageWhalePose {
   return { visible: true, position, quaternion: orientWhale(fwd, up, roll), scale: WHALE_RIG.scale[0], bank: roll, articulation, fwd, up, speed, swim, bend: [0, climb] };
 }
 
+/** Out of sight, it goes from the one place to the other; and what it swims, in body lengths a second. */
+const ARRIVES = 4;
+const FAR_SWIM = 0.12;
 /** The far whale is left behind at the start, and is swimming in from beyond the frame at the end. */
 function companion(t: number, seconds: number, v: View): PassageWhalePose {
   const cam = ambientCamera(v.width, v.height), narrow = isNarrow(v);
-  const arriving = t > 4;
+  const arriving = t >= ARRIVES;
   const u = clamp01((t - 4.9) / (LENGTH - 4.9));
   const length = (arriving ? (narrow ? 0.4 : 0.52) : 0.62) * v.height;
   const x = arriving ? (narrow ? -0.62 : -0.24) + 0.07 * u : 0.5, y = arriving ? 0.2 + 0.02 * u : 1.7;
   const position: V3 = [((x - 0.5) * v.width) / length, ((0.5 - y) * v.height) / length, cam.z * (1 - cam.px * WHALE_RIG.scale[1] / length)];
   const fwd = vNorm([1, -0.12, 0.1]), up: V3 = [0, 1, 0];
-  const swim = seconds * 0.12;
+  const swim = seconds * FAR_SWIM;
   const articulation = articulate({ distance: swim, effort: 0.5, powerStroke: WHALE_RIG.powerStroke, phase: WHALE_RIG.phase[1], stride: WHALE_RIG.stride[1] });
   // Perspective is already in `length`: a body of scale 0.9 looks that much shorter at the same place
   const k = WHALE_RIG.scale[1];
@@ -250,6 +253,8 @@ function companion(t: number, seconds: number, v: View): PassageWhalePose {
 }
 
 const FROM_LIVE = (t: number) => smooth5(0.05, 0.8, t);
+/** From here on every beat of the near whale's tail is the film's own. */
+const IN_BEAT = 1.1;
 /**
  * The whales are the film's own until the camera has gone under; then the free swim has them again,
  * and the cover calls the near one up beside its title, as it does on any visit (whaleEye.ts). That
@@ -260,29 +265,67 @@ export const FREED_AT = 5.15;
 export const blendAt = (t: number) => (t < FREED_AT ? 1 : 0);
 /** How much of the whales on screen is still the film's, `after` seconds past its end. */
 export const heldAfter = (after: number) => 1 - smooth5(0.7, HANDOVER, after);
-/** A live whale and the film's, as one: `held` of it is the film's. */
-export function handOver<T extends StartPose>(live: T, film: PassageWhalePose, held: number, v: View): void {
-  const seen = seenBetween(live, film, held, v);
+const dot = (a: Quat, b: Quat) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+/** The same attitude has two quaternions: the one nearer to `as`. */
+const facing = (q: Quat, as: Quat): Quat => (dot(q, as) < 0 ? [-q[0], -q[1], -q[2], -q[3]] : [q[0], q[1], q[2], q[3]]);
+/** Between two attitudes by the way their signs say, short or long. */
+function turned(a: Quat, b: Quat, k: number): Quat {
+  const angle = Math.acos(clamp(dot(a, b), -1, 1)), s = Math.sin(angle), [p, q] = s < 1e-3 ? [1 - k, k] : [Math.sin((1 - k) * angle) / s, Math.sin(k * angle) / s];
+  const out = a.map((x, i) => x * p + b[i] * q), long = Math.hypot(...out);
+  return long < 1e-3 ? b : (out.map((x) => x / long) as Quat);
+}
+const ROUND = 2 * Math.PI;
+/** `x` moved by whole beats into the beat that starts at `from`. */
+const within = (x: number, from: number) => from + ((((x - from) % ROUND) + ROUND) % ROUND);
+/** A tail no further ahead of its own swim's beat than this (radians) is waited for; any other swims on to
+ *  the next. The near whale's hardly beats as the film holds it, so its own swim soon catches it up. */
+const BEHIND = [1.2, 0.5];
+/**
+ * One whale on its way from the film's pose to its own swim, which both go on moving. Which way round
+ * it turns, and how far its tail has to swim on, are chosen once, as it sets out, and followed from
+ * there: asked again on every frame (qSlerp, blendArticulation), the shorter way changes sides when
+ * the two pass opposite each other, and the animal is thrown over in one frame. The same idea turns
+ * the whale of the other two moments (`createTurn` in whaleLensGate.ts, `holdWay` in instrumentScore.ts).
+ */
+export interface Crossing { whale: number; from: Quat | null; to: Quat | null; behind: number | null; stroke: number }
+export const newCrossing = (whale: number): Crossing => ({ whale, from: null, to: null, behind: null, stroke: -Infinity });
+/** A live whale and the film's, as one, `after` seconds past the film's end. */
+export function handOver<T extends StartPose>(live: T, film: PassageWhalePose, after: number, v: View, way: Crossing): void {
+  const held = heldAfter(after), seen = seenBetween(live, film, held, v);
   live.position = seen.position;
   live.scale = seen.scale;
-  live.quaternion = qSlerp(live.quaternion, film.quaternion, held);
-  live.articulation = blendArticulation(live.articulation, film.articulation, held);
+  if (held >= 1) way.from = way.to = null;
+  way.from = way.from ? facing(film.quaternion, way.from) : film.quaternion;
+  way.to = facing(live.quaternion, way.to ?? way.from);
+  live.quaternion = turned(way.from, way.to, 1 - held);
+  // The tail takes the whole of that time to fall in with its own beat, and only ever by swimming on
+  const apart = live.articulation.stroke - film.articulation.stroke;
+  way.behind = after <= 0 || way.behind === null ? within(apart, -BEHIND[way.whale]) : within(apart, way.behind - Math.PI);
+  way.stroke = Math.max(after <= 0 ? -Infinity : way.stroke, film.articulation.stroke + way.behind * smooth(0, HANDOVER, after));
+  live.articulation = { ...blendArticulation(live.articulation, film.articulation, held), stroke: way.stroke };
 }
 
 /** Both whales at film second `t`; `start` is how the live animals were when it began. */
 export function whalesAt(t: number, seconds: number, v: View, start: readonly StartPose[] | null): PassageSample {
   const whales = [choreographed(t, v), companion(t, seconds, v)] as [PassageWhalePose, PassageWhalePose];
   const w = FROM_LIVE(t);
-  if (start && w < 1) {
+  if (start && t < ARRIVES) {
+    const first = choreographed(0, v), turning = [choreographed(0.4, v), companion(0.4, seconds, v)];
     for (let i = 0; i < 2; i++) {
       const a = start[i], b = whales[i];
-      if (!a) continue;
+      if (!a || (!i && t >= IN_BEAT)) continue;
+      // One way round, kept (see Crossing): the shorter to where the film has it in the middle of the turn
+      const to = facing(b.quaternion, facing(turning[i].quaternion, a.quaternion));
+      // Its tail goes on from the beat it was in. The near whale's falls in with the film's while it is
+      // out of the frame below; the far one is out of sight before it has to
+      const apart = within(first.articulation.stroke - a.articulation.stroke, -Math.PI);
+      const stroke = a.articulation.stroke + (i ? (ROUND * FAR_SWIM * t) / WHALE_RIG.stride[1] : b.articulation.stroke - first.articulation.stroke + apart * smooth(0.3, IN_BEAT, t));
       whales[i] = {
         ...b,
         // Interpolated as it is seen: across the screen and in apparent length, not in depth
         ...seenBetween(a, b, w, v),
-        quaternion: qSlerp(a.quaternion, b.quaternion, w),
-        articulation: blendArticulation(a.articulation, b.articulation, smooth(0, 0.35, t))
+        quaternion: turned(a.quaternion, to, w),
+        articulation: { ...blendArticulation(a.articulation, b.articulation, smooth(0, 0.35, t)), stroke }
       };
     }
   }

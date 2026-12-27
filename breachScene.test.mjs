@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BACK, blendAt, blurAt, bodyOnScreen, depthAt, durationOf, edgeAt, eyeOnScreen, FILM_GLYPHS, filmTime, FRONT, handOver, HANDOVER, heldAfter,
-  IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, MARK, marksAt, MAX_MARKS, newMarks, pageAt, shedFrom, SHEETS, stillnessAt,
+  IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, MARK, marksAt, MAX_MARKS, newCrossing, newMarks, pageAt, shedFrom, SHEETS, stillnessAt,
   SURFACE_AT, surfaceAt, surfaceLine, throughX, thrown, whaleLook, whalesAt
 } from './breachScene.ts';
-import { articulate } from './whale3dPose.ts';
+import { articulate, qAxisAngle, qMul } from './whale3dPose.ts';
 import { eyePortrait } from './whaleEye.ts';
 import { ambientCamera } from './ambientWhaleScene.ts';
 
@@ -143,15 +143,65 @@ test('the fall throws up torn sheets, to the left with the head, and never over 
 test('the live whale is taken up where the film leaves its own', () => {
   const v = VIEWS[0], film = whalesAt(LENGTH, 40, v, null).whales[0];
   const live = () => ({ position: [0.5, 0.2, -0.3], quaternion: [0, 0.6, 0, 0.8], scale: 1, articulation: articulate({ distance: 1 }) });
-  const a = live(); handOver(a, film, 1, v);
+  const a = live(); handOver(a, film, 0, v, newCrossing(0));
   a.position.forEach((p, i) => assert.ok(Math.abs(p - film.position[i]) < 1e-9));
-  const b = live(); handOver(b, film, 0, v);
+  const b = live(); handOver(b, film, HANDOVER, v, newCrossing(0));
   b.position.forEach((p, i) => assert.ok(Math.abs(p - live().position[i]) < 1e-9));
+  assert.ok(Math.abs(Math.sin((b.articulation.stroke - live().articulation.stroke) / 2)) < 1e-9, 'its tail is in its own beat');
   assert.equal(heldAfter(0), 1); assert.equal(heldAfter(HANDOVER), 0);
   // The film's own whale has come to rest before the landing
   const eye = (t) => bodyOnScreen(whalesAt(t, 40, v, null).whales[0], v, new Float32Array(48 * 3)).slice(39, 41);
   const [p, q] = [eye(LENGTH - 0.1), eye(LENGTH + 1.5)];
   assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 60);
+});
+
+/** The angle between two attitudes (degrees), and how far a tail has beaten on between two frames. */
+const between = (a, b) => (2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, x, i) => s + x * b[i], 0)))) * 180) / Math.PI;
+const beaten = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+test('a whale that passes opposite the pose it is leaving is not thrown over, and its tail never beats back', () => {
+  for (const v of VIEWS.slice(0, 2)) for (const i of [0, 1]) for (const turn of [-1.9, -1.2, 1.2, 1.9]) for (const beat of [0.55, 1.2, 3]) for (let phase = 0; phase < 6.3; phase += 0.7) {
+    const way = newCrossing(i);
+    let was = null;
+    for (let after = 0; after <= HANDOVER + 0.05; after += 1 / 60) {
+      const film = whalesAt(LENGTH + after, 40 + after, v, null).whales[i];
+      // It turns through the opposite of the film's pose half way across, and swims in a beat of its own
+      const live = {
+        position: [0.2, 0.1, -0.3], scale: 1, articulation: { ...articulate({ distance: 1 }), stroke: phase + beat * after },
+        quaternion: qMul(qAxisAngle([0, 1, 0], Math.PI + turn * 0.5 * (after - 1.75)), film.quaternion)
+      };
+      const own = live.articulation.stroke, self = live.quaternion;
+      handOver(live, film, after, v, way);
+      const now = { q: live.quaternion, stroke: live.articulation.stroke };
+      if (was) {
+        assert.ok(between(was.q, now.q) < 6, `${v.width}, ${i}, ${turn} at ${after}: ${between(was.q, now.q)} degrees in a frame`);
+        const on = beaten(was.stroke, now.stroke);
+        assert.ok(on >= -1e-9 && on < 0.2, `${v.width}, ${i}, ${beat}, ${phase} at ${after}: ${on} rad in a frame`);
+      }
+      was = now;
+      if (after >= HANDOVER) assert.ok(between(self, now.q) < 0.01 && Math.abs(beaten(own, now.stroke)) < 0.02, `${v.width}, ${i}, ${turn}, ${beat}, ${phase} at ${after}: ${between(self, now.q)}, ${beaten(own, now.stroke)}`);
+    }
+  }
+});
+
+test("the film takes a whale up in the beat it was in, and the near one is in the film's own by the time it is back", () => {
+  for (const v of VIEWS.slice(0, 2)) for (let phase = 0; phase < 6.3; phase += 0.35) {
+    const start = [0, 1].map((i) => ({ position: [0.3 * i, 0.1, -0.4], scale: 1, quaternion: qAxisAngle([0, 1, 0], 1 + 2 * i + phase), articulation: { ...articulate({ distance: 1 }), stroke: phase } }));
+    for (const i of [0, 1]) {
+      let was = null;
+      for (let t = 0; t < 1.6; t += 1 / 60) {
+        const w = whalesAt(t, 40 + t, v, start).whales[i], now = { q: w.quaternion, stroke: w.articulation.stroke };
+        if (!was) assert.ok(Math.abs(beaten(phase, now.stroke)) < 1e-9 && between(start[i].quaternion, now.q) < 0.01);
+        else {
+          assert.ok(between(was.q, now.q) < 12, `${i} at ${t}`);
+          const on = beaten(was.stroke, now.stroke);
+          assert.ok(on >= -1e-9 && on < 0.6, `${v.width}, ${i}, ${phase} at ${t}: ${on}`);
+        }
+        was = now;
+      }
+    }
+    assert.ok(Math.abs(beaten(whalesAt(1.1, 40, v, start).whales[0].articulation.stroke, whalesAt(1.1, 40, v, null).whales[0].articulation.stroke)) < 1e-9);
+  }
 });
 
 test('the characters stay finite, within their budget, and end with the film', () => {

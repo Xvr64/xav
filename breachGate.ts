@@ -9,7 +9,8 @@
  * rest at its end; once a stream is disqualified, nothing in it can launch anything.
  */
 export const GATE = {
-  /** A stream is new after this long without a single event (ms). A notch every quarter second is one stream. */
+  /** A stream is new after this long without a single event (ms), before the film and during it: were
+   *  the two different, a wheel turned slowly could launch the film and end it with one push. */
   silence: 600,
   /** How long the page must have been at rest at its end before the push begins (ms). */
   rest: 600,
@@ -23,6 +24,9 @@ export const GATE = {
   /** A finger's travel (px), and how much more vertical than sideways it must be. */
   touch: 90
 } as const;
+
+/** Whether a wheel event begins another stream than the one `last` was in. */
+const isNew = (last: number, now: number, stall = 0) => now - last >= GATE.silence + stall;
 
 export interface SurfaceGate {
   /** The page moved, or has only now come to rest here: everything in flight stops counting. */
@@ -47,7 +51,7 @@ export function createSurfaceGate(now: number): SurfaceGate {
   return {
     rest(at) { restAt = at; cancel(); },
     wheel(dy, dx, at, atEnd) {
-      const fresh = at - lastWheel >= GATE.silence;
+      const fresh = isNew(lastWheel, at);
       lastWheel = Math.max(lastWheel, at);
       if (fresh) { live = atEnd && at - restAt >= GATE.rest; sum = 0; began = at; }
       // Back up, sideways, off the end or too slow: this stream is about something else
@@ -81,8 +85,6 @@ export function createSurfaceGate(now: number): SurfaceGate {
 export const GUARD = {
   /** For this long after the launch more of the same push is only the push (ms): nobody stops at one notch. */
   grace: 1200,
-  /** A wheel stream is another one after this much silence (ms). */
-  gap: 260,
   /** What another stream must travel to be meant (px). */
   meant: 40,
   /** The page is the visitor's again once the last event is this old (ms). */
@@ -114,7 +116,7 @@ export function createFilmGuard(launchedAt: number): FilmGuard {
   return {
     wheel(dy, now, stall = 0) {
       const heading = Math.sign(dy) || dir;
-      if (now - lastWheel >= GUARD.gap + stall || heading !== dir) { own = young(now) && heading > 0; sum = 0; dir = heading; }
+      if (isNew(lastWheel, now, stall) || heading !== dir) { own = young(now) && heading > 0; sum = 0; dir = heading; }
       lastWheel = last = Math.max(last, now);
       if (own) return false;
       sum += Math.abs(dy);

@@ -87,6 +87,20 @@ test('a page that misses frames does not take its own silence for a new gesture'
   assert.equal(guard.wheel(80, 9000, 380), true);
 });
 
+test('a push that launched never ends the film, however slowly the wheel is turned; a new one after a pause does', () => {
+  for (const step of [150, 300, 400, 590]) {
+    const gate = createSurfaceGate(0), notches = every(2000, 2000 + step * 12, step, 100);
+    assert.deepEqual(wheel(gate, [notches[0]]), [2000]);
+    const guard = createFilmGuard(2000);
+    for (const [t, dy] of notches.slice(1)) assert.equal(guard.wheel(dy, t), false, `${step} ms apart, at ${t}`);
+    const last = notches.at(-1)[0];
+    assert.equal(guard.wheel(100, last + GATE.silence), true, 'what is a new push to one is a new push to the other');
+  }
+  // One notch, and one more once the film is well under way
+  const guard = createFilmGuard(0);
+  assert.equal(guard.wheel(100, 1700), true);
+});
+
 test('keys and fingers end the film once it is under way, repeats never', () => {
   const guard = createFilmGuard(0);
   assert.equal(guard.key(false, 300), false);

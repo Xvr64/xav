@@ -18,7 +18,7 @@ import { seaLook } from './asciiOcean';
 import { createFilmGuard, createSurfaceGate, GUARD, type FilmGuard } from './breachGate';
 import {
   bedAt, blurAt, CELL, depthAt, durationOf, filmTime, FILM_GLYPHS, HANG_EYE, hash, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, edgeAt, throughX, MARK, marksAt, MAX_MARKS,
-  FREED_AT, handOver, HANDOVER, heaveAt, heldAfter, newMarks, pageAt, shedFrom, stillnessAt, surfaceAt, TITLE_AT, whaleLook, whalesAt, blendAt, type Shed, type StartPose, type View
+  FREED_AT, handOver, HANDOVER, heaveAt, newCrossing, newMarks, pageAt, shedFrom, stillnessAt, surfaceAt, TITLE_AT, whaleLook, whalesAt, blendAt, type Shed, type StartPose, type View
 } from './breachScene';
 import { ENCRYPTED_CHARSET } from './encryptedMotion';
 import { chapter, gestureClaims, type GestureEvent } from './magneticCVState';
@@ -265,7 +265,7 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
     viewHeight: view.height
   };
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const page = createPage(), marks = createMarks(shedFrom(view));
+  const page = createPage(), marks = createMarks(shedFrom(view)), crossings = [newCrossing(0), newCrossing(1)];
   let t = 0, jumped = false, over = false, raf = 0;
   let began = performance.now(), ticked = began, stall = 0, ending = 0, after = 0;
   let out: { from: number; to: number; at: number } | null = null;
@@ -377,9 +377,9 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
         ending = now;
       }
       if (t >= FREED_AT) {
-        const film = whalesAt(t + after, frame.seconds, view, null).whales, held = heldAfter(after);
+        const film = whalesAt(t + after, frame.seconds, view, null).whales;
         frame.whales.forEach((w, i) => {
-          handOver(w as StartPose, film[i], held, view);
+          handOver(w as StartPose, film[i], after, view, crossings[i]);
           w.visible = true;
           frame.ascii.setWhale(i, w);
         });
