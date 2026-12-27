@@ -74,6 +74,15 @@ export function depthAtScroll(scroll: number, g: OceanGeometry): number {
   return JOURNEY_DEPTH + (1 - JOURNEY_DEPTH) * deep;
 }
 
+/** The scroll position whose water has this depth: depthAtScroll read backwards (the shallowest one, where several do). */
+export function scrollAtDepth(depth: number, g: OceanGeometry): number {
+  if (!Number.isFinite(g.journeyStart) || g.journeyStart <= 0 || !(depth > 0)) return 0;
+  const journeyEnd = g.journeyStart + Math.max(1, g.journeyTravel);
+  if (depth <= COVER_DEPTH) return g.journeyStart * (0.5 - Math.sin(Math.asin(1 - (2 * depth) / COVER_DEPTH) / 3));
+  if (depth <= JOURNEY_DEPTH) return g.journeyStart + Math.max(1, g.journeyTravel) * ((depth - COVER_DEPTH) / (JOURNEY_DEPTH - COVER_DEPTH)) ** (2 / 3);
+  return journeyEnd + Math.max(0, g.maxScroll - journeyEnd) * ((clamp01(depth) - JOURNEY_DEPTH) / (1 - JOURNEY_DEPTH));
+}
+
 /** The depth of the water at a point of the document (a row `docY` px from the top). */
 export const depthAtDocument = (docY: number, g: OceanGeometry) => depthAtScroll(docY - g.viewHeight / 2, g);
 

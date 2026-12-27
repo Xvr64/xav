@@ -281,3 +281,22 @@ test('a film gives the water its own depth and its own lattice; the scroll gets 
   b.tick(40); b.tick(40);
   assert.equal(b.offsets.at(-1), 500);
 });
+
+test('a film that shows the surface costs no pass and no texture', t => {
+  const b = ocean(t, 1440, 900, 1);
+  b.win.scrollY = 1900; b.emit('scroll'); b.tick();
+  const allocations = b.allocations, clears = b.clears;
+  Object.assign(b.sea, { active: true, y: 0, lattice: -700, surface: { line: 620, window: 300, x: 900, y: 80, swell: 14, bulge: 20, shafts: 1 } });
+  for (let i = 0; i < 5; i++) { const before = b.draws; b.tick(); assert.equal(b.draws - before, 2); }
+  assert.equal(b.allocations, allocations);
+  assert.equal(b.clears, clears);
+  assert.equal(lattice(b, 1), -700);
+});
+
+test("the shader's water edge and the film's are the same shape", () => {
+  // breachScene.ts puts its foam and its drops on the edge this shader draws
+  const film = fs.readFileSync(new URL('./breachScene.ts', import.meta.url), 'utf8');
+  const body = (text, from) => text.slice(text.indexOf(from), text.indexOf('\n}\n', text.indexOf(from)));
+  const numbers = (text) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0])).filter((n) => ![0, 1, 2].includes(n)).sort((a, b) => a - b);
+  assert.deepEqual([...new Set(numbers(body(source, 'float under(vec2 p)')))].filter((n) => n !== 14), [...new Set(numbers(body(film, 'function under(')))]);
+});

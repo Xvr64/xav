@@ -15,7 +15,7 @@ import {
   type OceanGeometry
 } from './oceanWorld';
 import { ambientWhalesLive, onWhalePassageRefresh, whalePassage, whaleSpinesStage } from './oceanDirection';
-import { seaFilm, seaLattice, seaY } from './seaFilm';
+import { seaFilm, seaLattice, seaY, type SeaSurface } from './seaFilm';
 import { oceanEffects, type OceanEffects } from './oceanExperiments';
 import { newWaterInertia, resetWaterInertia, stepWaterInertia, waterSettling } from './waterInertia';
 import { SEA_MAX_EDGES, SEA_MAX_STATES, layoutSea, packSea, type SeaSection } from './seaState';
@@ -44,6 +44,8 @@ const SAMPLES = 24;
 const CHARACTERS = ' .·:-~=+≈';
 /** The ramp, then the strokes of water that leaves the level: two leans and an upright (indices 9, 10 and 11). */
 const FLOW_CHARACTERS = CHARACTERS + '/\\|';
+/** What the surface is drawn with where a film brings it into sight (SURFACE_AT_SCREEN), after either ramp. */
+const SURFACE_CHARACTERS = "~_-',";
 /** How often the water's memory of the whales advances (the ocean's resting cadence). */
 const WAKE_HZ = 30;
 /** The least radius a whale's body is given in the wake, in rows of glyphs. */
@@ -130,6 +132,45 @@ void main() {
   outCell = vec4(index / 255.0, alpha, field, 1.0);
 }`;
 
+/**
+ * The surface, for the film that rises through it (seaFilm.surface, breach.ts): the air above the
+ * waterline, the window of light seen from below, and shafts of light, which are only bands where
+ * the water holds fewer characters. All of it is one uniform away from not being there: at rest
+ * `uSurfaceLook.w` is 0 and the pass is the one it always was.
+ */
+const SURFACE_UNIFORMS = `
+// The waterline, the window's half width and its centre (px from the top left)
+uniform vec4 uSurface;
+// Swell and bulge (px), shafts (0..1), and whether there is a surface at all
+uniform vec4 uSurfaceLook;
+uniform float uSurfaceTime;
+// The surface's first character in the atlas, and how much of the water's texture speed has washed out
+uniform float uSurfaceGlyph;
+uniform float uBlur;
+const vec3 AIR = vec3(214.0, 238.0, 248.0) / 255.0;
+// How far into the water a point is (px): below the waterline and outside the window
+float under(vec2 p) {
+  float t = uSurfaceTime;
+  float unit = uCellPx.y / 14.0;
+  float away = (p.x - uSurface.z) / unit;
+  float line = uSurface.x + uSurfaceLook.x * (0.62 * sin(p.x / unit * 0.0102 + t * 1.1) + 0.28 * sin(p.x / unit * 0.0231 - t * 1.7) + 0.1 * sin(p.x / unit * 0.061 + t * 2.6));
+  line -= uSurfaceLook.y * exp(-away * away / 23000.0);
+  float d = p.y - line;
+  if (uSurface.y > 0.0) {
+    // Snell's window: a flat ellipse whose lower rim becomes the waterline as the camera comes up
+    vec2 q = vec2(p.x - uSurface.z, p.y - uSurface.w);
+    q.y /= 0.34;
+    float r = length(q), a = atan(q.y, q.x);
+    float rim = uSurface.y * (1.0 + 0.022 * sin(a * 5.0 + t * 1.9) + 0.013 * sin(a * 11.0 - t * 2.7));
+    float e = (r - rim) * mix(1.0, 0.34, abs(q.y) / max(r, 1.0));
+    float k = 46.0 * unit;
+    float h = clamp(0.5 + 0.5 * (e - d) / k, 0.0, 1.0);
+    d = mix(e, d, h) - k * h * (1.0 - h);
+  }
+  return d;
+}
+`;
+
 const SCREEN = `#version 300 es
 precision highp float;
 uniform sampler2D uCells;
@@ -146,6 +187,7 @@ uniform vec3 uWater[${SAMPLES}];
 uniform vec3 uInk[${SAMPLES}];
 out vec4 outColor;
 ${COMMON}
+${SURFACE_UNIFORMS}
 void main() {
   float yDown = uViewH - gl_FragCoord.y;
   float s = clamp(yDown / uViewH, 0.0, 1.0) * ${SAMPLES - 1}.0;
@@ -159,7 +201,7 @@ void main() {
 
   // The currents light the water itself, smoothly between cells: brighter drifts tinted
   // towards the ink, slightly deeper troughs
-  float field = texture(uCells, coord / uCellsSize).b;
+  float field = mix(texture(uCells, coord / uCellsSize).b, 0.5, uBlur);
   water = mix(water, ink, clamp((field - 0.44) * 0.75, 0.0, 0.2));
   water *= 1.0 - clamp((0.44 - field) * 0.3, 0.0, 0.05);
 
@@ -167,6 +209,40 @@ void main() {
   vec4 cell = texelFetch(uCells, clamp(ivec2(cellIndex), ivec2(0), ivec2(uCellsSize) - 1), 0);
   vec2 local = coord - cellIndex;
   float index = floor(cell.r * 255.0 + 0.5);
+  cell.g *= 1.0 - uBlur;
+  if (uSurfaceLook.w > 0.5) {
+    vec2 at = vec2(uOffsetX + (cellIndex.x + 0.5) * uCellPx.x, (cellIndex.y + 0.5 + uFirstRow) * uCellPx.y - uScrollPx);
+    float unit = uCellPx.y / 14.0;
+    vec2 place = cellIndex + vec2(0.0, uFirstRow);
+    float dice = hash12(place + 5.3);
+    if (uSurfaceLook.z > 0.0) {
+      // Five slanted shafts, narrow at the surface and wider as they go down
+      float lean = (at.x + 0.42 * (at.y - uSurface.w) - uSurface.z) / (uCellPx.x * uCellsSize.x) * 5.4 + 0.12 * sin(uSurfaceTime * 0.5);
+      float beam = smoothstep(0.17, 0.32, abs(fract(lean) - 0.5));
+      float keep = mix(1.0, beam, uSurfaceLook.z * step(abs(lean), 2.5));
+      // Between the shafts the water is drawn with characters; in them it is left clear
+      float bed = 0.62 * uSurfaceLook.z;
+      if (dice < bed && cell.g < 0.5) { cell.g = 0.9; index = dice < bed * 0.4 ? 3.0 : dice < bed * 0.75 ? 4.0 : 5.0; }
+      cell.g *= step(hash12(place + 11.9), keep);
+    }
+    // The water's edge, and three rows of the characters the surface has always been written in
+    float d = under(at) / uCellPx.y;
+    float tick = floor(uSurfaceTime * 1.7 + dice * 5.0);
+    float pick = hash12(place * 1.31 + tick * 7.7);
+    if (d > -0.5 && d < 3.0) {
+      float row = floor(d + 0.5);
+      float show = row < 1.0 ? 0.94 : row < 2.0 ? 0.52 : 0.24;
+      cell.g = max(cell.g * 0.4, step(dice, show) * (row < 1.0 ? 1.0 : row < 2.0 ? 0.8 : 0.6));
+      index = uSurfaceGlyph + (row < 1.0 ? (pick < 0.62 ? 0.0 : pick < 0.84 ? 2.0 : 1.0) : row < 2.0 ? (pick < 0.5 ? 0.0 : pick < 0.8 ? 1.0 : 3.0) : (pick < 0.5 ? 3.0 : 4.0));
+    }
+    else if (d <= -0.5) cell.g = 0.0;
+    float air = 1.0 - smoothstep(-2.5 * unit, 2.5 * unit, under(vec2(gl_FragCoord.x, yDown)));
+    // A paler band where the light comes through the thin of the water
+    water = mix(water, AIR, 0.2 * exp(-max(under(vec2(gl_FragCoord.x, yDown)), 0.0) / (20.0 * unit)));
+    // The window opens out of the light it is first seen as
+    air *= uSurface.y > 0.0 ? smoothstep(30.0, 150.0, uSurface.y / unit) : 1.0;
+    water = mix(water, AIR, air);
+  }
   float column = mod(index, uAtlasGrid.x);
   float row = floor(index / uAtlasGrid.x);
   vec2 atlasUv = vec2((column + local.x) / uAtlasGrid.x, (row + local.y) / uAtlasGrid.y);
@@ -636,6 +712,13 @@ const FLOW_SHOW = {
   bed: 0.74
 };
 
+/**
+ * How the water itself looks while a film plays (breach.ts): how much of its texture is lost to the
+ * speed it runs past at, how much of the open-water passage's bed of characters it carries,
+ * and the seconds its surface has lived.
+ */
+export const seaLook = { blur: 0, bed: 0, clock: 0 };
+
 export interface AsciiOcean {
   destroy: () => void;
 }
@@ -672,7 +755,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   // The living ocean: which behaviours are on, and what each one keeps between frames
   const fx: OceanEffects = { ...oceanEffects };
   const living = () => fx.flow || fx.wake || fx.sea;
-  const characters = () => (living() ? FLOW_CHARACTERS : CHARACTERS);
+  const ramp = () => (living() ? FLOW_CHARACTERS : CHARACTERS);
+  const characters = () => ramp() + SURFACE_CHARACTERS;
   const inertia = newWaterInertia();
   /** How far the water is ahead of the page this frame (CSS px). */
   let lead = 0;
@@ -900,7 +984,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     }
   };
 
-  const passageBlendNow = () => (whalePassage?.active ? Math.max(0, Math.min(1, whalePassage.blend)) : 0);
+  const passageBlendNow = () => seaFilm.active ? seaLook.bed : (whalePassage?.active ? Math.max(0, Math.min(1, whalePassage.blend)) : 0);
   const passageDepthScale = () => {
     const depths = (ambientWhalesLive as { depths?: readonly number[] }).depths;
     if (!depths) return undefined;
@@ -1038,7 +1122,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
 
   /** `scroll` is the page; `lattice` is where the ocean's glyph lattice is (the page, plus the water's own momentum). */
   /** `scroll` is the water's depth, `lattice` where its glyphs stand, `leadPx` how far they run ahead of the page. */
-  const draw = (scroll: number, lattice = scroll, leadPx = lattice - scroll) => {
+  const draw = (scroll: number, lattice = scroll, leadPx = lattice - scroll, surface: SeaSurface | null = null) => {
     if (!gl || !glReady || !cells || !screen || !atlas) return;
     // The context can be gone a moment before its event arrives
     if (gl.isContextLost()) { conceal(true); return; }
@@ -1126,6 +1210,14 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     gl.uniform1f(su.uFrame, frameSeed);
     gl.uniform3fv(su.uWater, water);
     gl.uniform3fv(su.uInk, ink);
+    const px = view.ratio;
+    gl.uniform1f(su.uBlur, seaFilm.active ? seaLook.blur : 0);
+    if (surface) {
+      gl.uniform4f(su.uSurface, surface.line * px, surface.window * px, surface.x * px, surface.y * px);
+      gl.uniform4f(su.uSurfaceLook, surface.swell * px, surface.bulge * px, surface.shafts, 1);
+      gl.uniform1f(su.uSurfaceTime, seaLook.clock);
+      gl.uniform1f(su.uSurfaceGlyph, [...ramp()].length);
+    } else gl.uniform4f(su.uSurfaceLook, 0, 0, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (creation.active && creation.ready && opening && creation.time < OCEAN_HANDOFF_AT) {
       opening.draw(creation.time, canvas.width, canvas.height, water, ink, atlas, {
@@ -1186,15 +1278,16 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     // currents only need 30 fps
     if (moved || (!reduce && now - lastDraw >= 1000 / IDLE_FPS - 2)) {
       measure();
-      applyWaterColor(depthAtScroll(scroll, geometry), depthAtDocument(scroll + 0.8 * geometry.viewHeight, geometry), filming || globeStageFillsScreen(scroll, geometry));
+      // A film holds the page's own colours (oceanWorld.ts) until the water it has risen to is the cover's
+      applyWaterColor(depthAtScroll(scroll, geometry), depthAtDocument(scroll + 0.8 * geometry.viewHeight, geometry), (filming && scroll > 0) || globeStageFillsScreen(scroll, geometry));
       if (!qaPaused) {
         if (DEV && stats.firstDrawMs < 0 && gl && glReady) {
           // Development only: a driver may leave part of a shader's compile to its first draw
           const started = performance.now();
-          draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead);
+          draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead, filming ? seaFilm.surface : null);
           gl.finish();
           stats.firstDrawMs = performance.now() - started;
-        } else draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead);
+        } else draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead, filming ? seaFilm.surface : null);
       }
       lastDraw = now;
       lastScroll = scroll;

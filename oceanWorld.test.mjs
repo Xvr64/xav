@@ -4,6 +4,7 @@ import {
   COVER_DEPTH,
   JOURNEY_DEPTH,
   depthAtScroll,
+  scrollAtDepth,
   depthAtDocument,
   waterAt,
   inkAt,
@@ -88,4 +89,14 @@ test('glyph settings stay in range at every depth', () => {
     assert.ok(g.strength >= 0.6 && g.strength <= 0.8);
     assert.ok(g.stretch >= 1.1 && g.stretch <= 2.6);
   }
+});
+
+test('a depth is read back as the scroll position that has it', () => {
+  for (const g of [geometry, { journeyStart: 900, journeyTravel: 600, maxScroll: 9000, viewHeight: 844 }]) {
+    for (let d = 0; d <= 1.0001; d += 0.01) assert.ok(Math.abs(depthAtScroll(scrollAtDepth(d, g), g) - Math.min(1, d)) < 1e-6, `${d}`);
+    let last = 0;
+    for (let d = 0; d <= 1; d += 0.01) { const y = scrollAtDepth(d, g); assert.ok(y >= last - 1e-6 && y <= g.maxScroll); last = y; }
+  }
+  assert.equal(scrollAtDepth(1, geometry), geometry.maxScroll);
+  assert.equal(scrollAtDepth(0.5, { ...geometry, journeyStart: Infinity }), 0, 'before the Globe has measured');
 });
