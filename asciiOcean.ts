@@ -1,4 +1,4 @@
-import { buildAtlas, link, type Atlas } from './GradientASCII';
+import { beginLink, buildAtlas, link, type Atlas } from './GradientASCII';
 import { globeScrollGeometry } from './abyssPalette';
 import { OCEAN_HANDOFF_AT, creation, advanceCreation, creationLookahead, finishCreation } from './creationTimeline';
 import { arrival } from './journeyEntry';
@@ -8,7 +8,6 @@ import {
   applyWaterColor,
   depthAtDocument,
   depthAtScroll,
-  globeStageFillsScreen,
   glyphsAt,
   inkAt,
   waterAt,
@@ -38,7 +37,7 @@ import { WAKE, WAKE_BODIES, newWakeTracker, oceanWake, trackWake } from './ocean
 // Flow bands and section sea states remain opt-in comparisons (oceanExperiments.ts).
 // WAKE_STEP reuses two cell-sized textures in this context; no additional animation loop.
 
-const DEV = !!(import.meta as any).env?.DEV;
+const DEV = !!import.meta.env?.DEV;
 const SAMPLES = 24;
 const CHARACTERS = ' .·:-~=+≈';
 /** The ramp, then the strokes of water that leaves the level: two leans and an upright (indices 9, 10 and 11). */
@@ -639,6 +638,13 @@ export interface AsciiOcean {
   destroy: () => void;
 }
 
+let settleFirstLink = () => {};
+/**
+ * Resolves once the ocean's programs have linked (or cannot). The whales open their own WebGL
+ * context after it: opened during the link, that call waits for the GPU and holds the page.
+ */
+export const oceanLinked = new Promise<void>((resolve) => { settleFirstLink = resolve; });
+
 /**
  * Starts the ocean on `canvas` (a fixed, screen-sized canvas under the page) and keeps the
  * page's CSS water in step with it. Without WebGL2 the CSS water still follows the descent.
@@ -696,6 +702,14 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   let cells: ReturnType<typeof link> = null;
   let wakeStep: ReturnType<typeof link> = null;
   let screen: ReturnType<typeof link> = null;
+  const sources = () => {
+    const surface = fx.flow || fx.wake ? LIVING_SCREEN : SCREEN;
+    return {
+      cells: living() ? livingCells(fx) : CELLS,
+      wakeStep: fx.wake ? WAKE_STEP : null,
+      screen: fx.wake ? wakeScreen(surface) : surface
+    };
+  };
   /** Link the cell pass for the behaviours that are on; if the living ocean cannot be built here, the ocean as it was. */
   const build = () => {
     if (!gl) return;
@@ -703,10 +717,10 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     if (cells) gl.deleteProgram(cells.program);
     if (wakeStep) gl.deleteProgram(wakeStep.program);
     if (screen) gl.deleteProgram(screen.program);
-    cells = link(gl, living() ? livingCells(fx) : CELLS);
-    wakeStep = fx.wake && cells ? link(gl, WAKE_STEP) : null;
-    const surface = fx.flow || fx.wake ? LIVING_SCREEN : SCREEN;
-    screen = link(gl, fx.wake ? wakeScreen(surface) : surface);
+    const next = sources();
+    cells = link(gl, next.cells);
+    wakeStep = next.wakeStep && cells ? link(gl, next.wakeStep) : null;
+    screen = link(gl, next.screen);
     if (living() && (!cells || !screen || (fx.wake && !wakeStep))) {
       if (cells) gl.deleteProgram(cells.program);
       if (wakeStep) gl.deleteProgram(wakeStep.program);
@@ -720,7 +734,6 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     stats.firstDrawMs = -1;
     stats.living = living();
   };
-  build();
   let vao: WebGLVertexArrayObject | null = null;
   let cellTexture: WebGLTexture | null = null;
   let cellFramebuffer: WebGLFramebuffer | null = null;
@@ -786,25 +799,46 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     );
     glReady = true;
   };
-  createResources();
 
-  if (creation.active) {
-    if (!gl || !glReady) finishCreation('webgl-unavailable');
-    else import('./creationRenderer').then(({ createCreationRenderer }) => {
-      if (disposed || !creation.active) return;
-      opening = createCreationRenderer(gl);
-      return opening.ready.then(() => {
-        if (!disposed && creation.active) {
-          creation.ready = true;
-          creation.listeners.forEach(fn => fn());
-          schedule();
-        }
-      });
-    }).catch(error => {
-      if (!disposed) { console.warn('Opening unavailable; continuing into the portfolio.', error); finishCreation('renderer-unavailable'); }
-    });
-  }
-
+  /**
+   * The first build, without waiting for it: on a cold shader cache these links took 0.4-1.6 s of
+   * the main thread, before the page's first frame. Resolves once the ocean can draw, or to false.
+   * Polled on a timer: the frame loop rests while the arrival is open.
+   */
+  let cancelFirstBuild = () => {};
+  const firstBuild = () => new Promise<boolean>((resolve) => {
+    if (!gl) { resolve(false); return; }
+    const started = performance.now();
+    const next = sources();
+    const pending = [next.cells, next.screen, next.wakeStep].map((source) => (source === null ? null : beginLink(gl, source)));
+    let timer: ReturnType<typeof setTimeout> | 0 = 0;
+    cancelFirstBuild = () => {
+      cancelFirstBuild = () => {};
+      clearTimeout(timer);
+      pending.forEach((one) => one?.cancel());
+      resolve(false);
+    };
+    const poll = () => {
+      timer = 0;
+      // Reading one program's result waits for the others still compiling: ask once all are done
+      if (pending.some((one) => one && !one.done())) { timer = setTimeout(poll, 30); return; }
+      cancelFirstBuild = () => {};
+      [cells, screen, wakeStep] = pending.map((one) => one?.poll() ?? null);
+      stats.compileMs = performance.now() - started;
+      stats.living = living();
+      // The living ocean cannot be built here: build() finds that out again, and falls back
+      if (living() && (!cells || !screen || (fx.wake && !wakeStep))) build();
+      createResources();
+      if (glReady) {
+        view.width = 0; // the next resize sees a new projection: cell texture and wake
+        resizePending = true;
+        lastScroll = NaN;
+        schedule();
+      } else conceal(true);
+      resolve(glReady);
+    };
+    poll();
+  });
   // The canvas is opaque: with nothing drawn in it, it could only cover the page. While its context
   // is gone it steps aside, and the CSS water shows until the ocean has really drawn again (draw, below).
   let concealed = false;
@@ -816,6 +850,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   const onContextLost = (event: Event) => {
     event.preventDefault();
     conceal(true);
+    cancelFirstBuild();
     glReady = false;
     finishCreation('context-lost');
   };
@@ -1145,6 +1180,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     // Allocate and draw in one RAF task; no cleared backing buffer reaches a paint.
     // Keep the last frame intact while the diagnostic pause is active as well.
     if (resizePending && !qaPaused) applyResize();
+    // The opening was left before the ocean could draw: the CSS water stands in
+    if (!glReady && !creation.active) conceal(true);
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
     const stillness = !reduce && !creation.active ? (whalePassage?.stillness ?? 0) : 0;
@@ -1182,7 +1219,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     // currents only need 30 fps
     if (moved || (!reduce && now - lastDraw >= 1000 / IDLE_FPS - 2)) {
       measure();
-      applyWaterColor(depthAtScroll(scroll, geometry), depthAtDocument(scroll + 0.8 * geometry.viewHeight, geometry), globeStageFillsScreen(scroll, geometry));
+      applyWaterColor(depthAtScroll(scroll, geometry));
       if (!qaPaused) {
         if (DEV && stats.firstDrawMs < 0 && gl && glReady) {
           // Development only: a driver may leave part of a shader's compile to its first draw
@@ -1230,13 +1267,13 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   if (DEV) {
     // QA hook, like __ambientWhales: draw a chosen moment now and read the frame back in the same
     // task (the drawing buffer is not preserved), and report what the water is doing
-    (window as unknown as { __asciiOcean?: unknown }).__asciiOcean = {
+    window.__asciiOcean = {
       render: (atTime?: number) => {
         if (atTime !== undefined) time = atTime;
         if (resizePending) applyResize();
         measure();
         const t0 = performance.now();
-        applyWaterColor(depthAtScroll(window.scrollY, geometry), depthAtDocument(window.scrollY + 0.8 * geometry.viewHeight, geometry), globeStageFillsScreen(window.scrollY, geometry));
+        applyWaterColor(depthAtScroll(window.scrollY, geometry));
         draw(window.scrollY, window.scrollY + lead);
         gl?.finish();
         return { ms: performance.now() - t0, image: canvas.toDataURL('image/jpeg', 0.85) };
@@ -1256,13 +1293,15 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       })
     };
     // Development only: judge each behaviour of the living ocean on its own
-    Object.assign((window as unknown as { __asciiOcean: object }).__asciiOcean, {
+    Object.assign(window.__asciiOcean, {
       effects: () => ({ ...fx }),
       stats: () => ({ ...stats, lead, inertia: { ...inertia }, wake: { live: wakeLive, bodies: oceanWake.bodies.slice(0, oceanWake.count).map((b) => ({ ...b })) }, sea: { edges: Array.from(sea.edges), count: sea.count } }),
       /** Switch behaviours without reloading: the cell pass is relinked for the new set. */
       set: (next: Partial<OceanEffects>) => {
+        cancelFirstBuild();
         Object.assign(fx, next);
         build();
+        if (!glReady) createResources();
         if (gl && glReady) {
           if (atlas) gl.deleteTexture(atlas.texture);
           atlas = buildAtlas(gl, characters(), FONT);
@@ -1301,11 +1340,33 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     }
   };
   if (whaleSpinesStage) whaleSpinesStage.refresh = onSpinesReady;
+
+  // Until the first frame the opaque canvas would only cover the CSS water. The opening is the
+  // exception: it begins in the dark the empty canvas already shows.
+  if (!creation.active) conceal(true);
+  const oceanReady = firstBuild();
+  void oceanReady.then(settleFirstLink);
+  if (creation.active) {
+    if (!gl) finishCreation('webgl-unavailable');
+    else import('./creationRenderer').then(async ({ createCreationRenderer }) => {
+      if (disposed || !creation.active) return;
+      opening = createCreationRenderer(gl);
+      const [drawable] = await Promise.all([oceanReady, opening.ready]);
+      if (disposed || !creation.active) return;
+      if (!drawable) { finishCreation('webgl-unavailable'); return; }
+      creation.ready = true;
+      creation.listeners.forEach(fn => fn());
+      schedule();
+    }).catch(error => {
+      if (!disposed) { console.warn('Opening unavailable; continuing into the portfolio.', error); finishCreation('renderer-unavailable'); }
+    });
+  }
   resize();
 
   return {
     destroy: () => {
       disposed = true;
+      cancelFirstBuild();
       cancelAnimationFrame(raf);
       unsubPassage?.();
       if (whaleSpinesStage && whaleSpinesStage.refresh === onSpinesReady) whaleSpinesStage.refresh = null;

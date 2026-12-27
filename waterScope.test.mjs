@@ -4,8 +4,6 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {
-  CV_PASSAGE_SELECTOR,
-  PASSAGE_SETTLE_MS,
   STAGE_RELEASE_MARGIN,
   WATER_CSS_INTERVAL_MS,
   applyWaterColor,
@@ -23,9 +21,8 @@ function loadPalette(globals) {
   return context.exports;
 }
 
-// The water's CSS publisher (oceanWorld.ts): while the Globe's stage is the whole screen the
-// colour is written on the stage's own consumers; everywhere else, and the moment the stage
-// stops filling the screen, on the document root as before.
+// The water's CSS publisher (oceanWorld.ts) writes a background colour and nothing the page inherits;
+// the palette is scoped to the Globe's stage while it is the whole screen.
 
 const geometry = { journeyStart: 2700, journeyTravel: 4500, maxScroll: 12000, viewHeight: 900 };
 
@@ -78,85 +75,29 @@ function fakeStyle(initial = {}) {
 }
 const rgbOf = (depth) => waterAt(depth).map((v) => Math.round(v * 255)).join(', ');
 
-test('the film writes the stage, the root is brought up to date the moment the stage lets go', () => {
+test('the water is a background colour on the elements that paint it, never a property the whole page inherits', async () => {
   const root = fakeStyle();
   const body = fakeStyle({ 'background-color': 'var(--ocean-background, #FFFFFF)' });
-  const runway = fakeStyle();
-  const controls = fakeStyle();
   const portfolio = fakeStyle();
-  const elements = { '[data-journey-runway]': { style: runway }, '.fixed-top-controls': { style: controls }, '.terminal-portfolio': { style: portfolio } };
   let now = 10_000;
   const realPerformance = Object.getOwnPropertyDescriptor(globalThis, 'performance');
   Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => now } });
-  globalThis.document = { documentElement: { style: root }, body: { style: body }, querySelector: (selector) => elements[selector] ?? null };
+  globalThis.document = { documentElement: { style: root }, body: { style: body }, querySelector: (s) => (s === '.terminal-portfolio' ? { style: portfolio } : null) };
+  const shows = (depth, why) => { for (const el of [root, body, portfolio]) assert.deepEqual([...el.values], [['background-color', `rgb(${rgbOf(depth)})`]], why); };
   try {
-    // 1. Arriving above the Globe: the root is written, as it always was
-    applyWaterColor(0.1, 0.12, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.1));
-    assert.equal(root.values.get('--abyss-wash-low'), rgbOf(0.12));
-    assert.equal(root.values.get('--abyss-halo'), `rgba(${rgbOf(0.1)}, 0.82)`);
-    assert.equal(root.values.get('--ocean-background'), `rgb(${rgbOf(0.1)})`);
-    assert.equal(runway.values.size, 0);
-
-    // 2. The film: the stage's consumers take the colour, the root is left alone
-    const rootWrites = root.writes;
-    for (const depth of [0.2, 0.35, 0.5]) {
-      now += WATER_CSS_INTERVAL_MS;
-      applyWaterColor(depth, depth + 0.02, true);
-      assert.equal(runway.values.get('--abyss-wash'), rgbOf(depth));
-      assert.equal(runway.values.get('--abyss-wash-low'), rgbOf(depth + 0.02));
-      assert.equal(runway.values.get('--abyss-halo'), `rgba(${rgbOf(depth)}, 0.82)`, 'the caption halo follows the water');
-      assert.equal(controls.values.get('--abyss-halo'), `rgba(${rgbOf(depth)}, 0.82)`, 'so do the corner controls');
-      for (const painted of [root, body, portfolio]) {
-        assert.equal(painted.values.get('background-color'), `rgb(${rgbOf(depth)})`, 'the page behind the canvas stays the water');
-      }
-    }
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.1), 'the root still holds the colour from before the film');
-    assert.equal(root.writes - rootWrites, 3, 'the root took three background colours and no custom property');
-
-    // 3. The same cadence as before: a colour arriving inside the interval is not written at once
+    applyWaterColor(0.1);
+    shows(0.1, 'written at once, and only as a background');
+    const writes = root.writes;
+    applyWaterColor(0.1);
+    assert.equal(root.writes, writes, 'the same colour is not written twice');
+    // Inside the interval the last colour waits for the trailing write, even if nothing calls again
     now += 20;
-    applyWaterColor(0.55, 0.57, true);
-    assert.equal(runway.values.get('--abyss-wash'), rgbOf(0.5));
-
-    // 4. The stage lets go 20 ms later still: no waiting for the interval. The overrides come off
-    //    and the root holds the current colour in the same call.
-    now += 20;
-    applyWaterColor(0.6, 0.62, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.6));
-    assert.equal(root.values.get('--abyss-wash-low'), rgbOf(0.62));
-    assert.equal(root.values.get('--abyss-halo'), `rgba(${rgbOf(0.6)}, 0.82)`);
-    assert.equal(root.values.get('--ocean-background'), `rgb(${rgbOf(0.6)})`);
-    assert.equal(runway.values.size, 0, 'the runway reads the root again');
-    assert.equal(controls.values.size, 0);
-    assert.equal(portfolio.values.has('background-color'), false);
-    assert.equal(root.values.has('background-color'), false);
-    assert.equal(body.values.get('background-color'), 'var(--ocean-background, #FFFFFF)', 'the body keeps the declaration it came with');
-
-    // 5. Letting go with the colour the stage already showed still updates the root
-    now += WATER_CSS_INTERVAL_MS;
-    applyWaterColor(0.7, 0.7, true);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.6));
-    now += 5;
-    applyWaterColor(0.7, 0.7, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.7));
-    assert.equal(runway.values.size, 0);
-
-    // 6. Reversing back into the film and out through the top behaves the same way
-    now += WATER_CSS_INTERVAL_MS;
-    applyWaterColor(0.3, 0.3, true);
-    assert.equal(runway.values.get('--abyss-wash'), rgbOf(0.3));
-    now += 1;
-    applyWaterColor(0.11, 0.12, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.11));
-    assert.equal(runway.values.size, 0);
-
-    // 7. Without a runway to carry it, the colour goes to the root whatever the caller says
-    delete elements['[data-journey-runway]'];
-    now += WATER_CSS_INTERVAL_MS;
-    applyWaterColor(0.4, 0.4, true);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.4));
-    assert.equal(controls.values.size, 0);
+    applyWaterColor(0.2);
+    applyWaterColor(0.3);
+    shows(0.1, 'not yet');
+    await new Promise((resolve) => setTimeout(resolve, WATER_CSS_INTERVAL_MS + 40));
+    shows(0.3, 'the colour the water stopped at');
+    assert.equal(root.writes, writes + 1);
   } finally {
     delete globalThis.document;
     if (realPerformance) Object.defineProperty(globalThis, 'performance', realPerformance);
@@ -304,54 +245,6 @@ test('an unmeasured Globe gets a bounded number of retry frames, never a display
   assert.ok(/new ResizeObserver\(handleResize\)/.test(src));
 });
 
-test('a Magnetic CV passage holds the water off the root until it lands', async () => {
-  const root = fakeStyle();
-  const body = fakeStyle();
-  const runway = fakeStyle();
-  const controls = fakeStyle();
-  const portfolio = fakeStyle();
-  const elements = { '[data-journey-runway]': { style: runway }, '.fixed-top-controls': { style: controls }, '.terminal-portfolio': { style: portfolio } };
-  let now = 1_000_000;
-  const realPerformance = Object.getOwnPropertyDescriptor(globalThis, 'performance');
-  Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => now } });
-  globalThis.document = { documentElement: { style: root }, body: { style: body }, querySelector: (selector) => elements[selector] ?? null };
-  const passage = (on) => { if (on) elements[CV_PASSAGE_SELECTOR] = {}; else delete elements[CV_PASSAGE_SELECTOR]; };
-  try {
-    // 1. At rest in the CV: the root, as always
-    applyWaterColor(0.8, 0.82, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.8));
-    // 2. In flight: the page behind the canvas and the chrome follow, the root's properties do not
-    passage(true);
-    now += WATER_CSS_INTERVAL_MS;
-    const rootWrites = root.writes;
-    applyWaterColor(0.85, 0.86, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.8), 'no whole-document restyle mid-passage');
-    assert.equal(controls.values.get('--abyss-halo'), `rgba(${rgbOf(0.85)}, 0.82)`);
-    assert.equal(root.values.get('background-color'), `rgb(${rgbOf(0.85)})`);
-    assert.equal(root.writes - rootWrites, 1, 'the root took its background colour only');
-    // 3. It lands: the next call brings the root up to date at once
-    passage(false);
-    now += 20;
-    applyWaterColor(0.86, 0.87, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.86));
-    assert.equal(root.values.get('--abyss-wash-low'), rgbOf(0.87));
-    assert.equal(runway.values.size, 0);
-    assert.equal(root.values.has('background-color'), false);
-    // 4. And if nothing calls again after it lands, the root is still current within the settle time
-    passage(true);
-    now += WATER_CSS_INTERVAL_MS;
-    applyWaterColor(0.9, 0.9, false);
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.86));
-    passage(false);
-    await new Promise((resolve) => setTimeout(resolve, PASSAGE_SETTLE_MS * 2 + 40));
-    assert.equal(root.values.get('--abyss-wash'), rgbOf(0.9));
-    assert.equal(runway.values.size, 0);
-  } finally {
-    delete globalThis.document;
-    if (realPerformance) Object.defineProperty(globalThis, 'performance', realPerformance);
-  }
-});
-
 test('the ocean layer runs no loop of its own: the water follows scroll and resize, the 2D canvases only a crossing ray', () => {
   const src = readFileSync(new URL('./AsciiWhaleBackground.tsx', import.meta.url), 'utf8');
   const rafs = src.match(/requestAnimationFrame\((\w+)\)/g) ?? [];
@@ -373,7 +266,7 @@ test('the ocean layer runs no loop of its own: the water follows scroll and resi
   const arm = src.slice(src.indexOf('const armRay'), src.indexOf('const holdRay'));
   assert.ok(/rayTimer = window\.setTimeout\(/.test(arm));
   assert.ok(!/requestAnimationFrame|schedulePings/.test(arm), 'waiting runs no frames');
-  // No backing store until needed: both canvases start empty
-  assert.equal((src.match(/data-ocean-life width=\{0\} height=\{0\}/g) ?? []).length, 2);
+  // No backing store until needed: the canvas starts empty
+  assert.equal((src.match(/data-ocean-life width=\{0\} height=\{0\}/g) ?? []).length, 1);
   assert.ok(!/getContext\('webgl/.test(src), 'no second WebGL whale engine');
 });

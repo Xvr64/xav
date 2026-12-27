@@ -389,6 +389,8 @@ const activeUniforms = (gl: WebGL2RenderingContext, program: WebGLProgram) => {
 };
 
 export interface LinkInProgress {
+  /** Whether the GPU has finished. Never waits. */
+  done: () => boolean;
   /** The linked program, null if it failed, undefined while the GPU is still compiling. */
   poll: () => Program | null | undefined;
   cancel: () => void;
@@ -404,7 +406,7 @@ export const beginLink = (gl: WebGL2RenderingContext, fragmentSource: string): L
   const vertex = gl.createShader(gl.VERTEX_SHADER);
   const fragment = gl.createShader(gl.FRAGMENT_SHADER);
   const program = gl.createProgram();
-  if (!vertex || !fragment || !program) return { poll: () => null, cancel: () => {} };
+  if (!vertex || !fragment || !program) return { done: () => true, poll: () => null, cancel: () => {} };
   gl.shaderSource(vertex, VERTEX);
   gl.compileShader(vertex);
   gl.shaderSource(fragment, fragmentSource);
@@ -416,9 +418,11 @@ export const beginLink = (gl: WebGL2RenderingContext, fragmentSource: string): L
     gl.deleteShader(vertex);
     gl.deleteShader(fragment);
   };
+  const done = () => !parallel || !!gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
   return {
+    done,
     poll: () => {
-      if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return undefined;
+      if (!done()) return undefined;
       release();
       if (gl.getProgramParameter(program, gl.LINK_STATUS)) return { program, uniforms: activeUniforms(gl, program) };
       gl.deleteProgram(program);
