@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOTTOM, LEAD, MAX_LIGHTS, OPENING, OPEN_ENOUGH, RUNGS, STEP, STEPS, TURN, createScheduler, flashAt, pitchOf,
-  BEHIND_COPY, TAP_ENOUGH, glowIn, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt, turnOfStroke,
+  BEHIND_COPY, BEHIND_LABEL, DRUM, SWIM, TAP_ENOUGH, astray, glowIn, holdWay, lastsFor, swimOn, turnAlong, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt, turnOfStroke,
   voiceOf, waterFor, waveAt, waveSpeed
 } from './instrumentScore.ts';
-import { articulate, skinFrames } from './whale3dPose.ts';
+import { articulate, qAxisAngle, qMul, qSlerp, skinFrames } from './whale3dPose.ts';
 import { openWater } from './whaleEye.ts';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
@@ -115,21 +115,27 @@ test('the wave is as strong on the last step as on the first, and stays faint be
   for (const [w, h] of SCREENS) {
     const water = waterFor(w, h, Math.max(...COPY[w].map((r) => r[1] + r[3]))), all = plankters(water, 12345, lines(w)), speed = waveSpeed(water);
     let most = 0;
-    for (let u = 0.03; u <= 1; u += 1 / 64) {
+    // Up to the last step, and on a phone gone before the next stroke
+    for (let u = 0.03; u <= (w < 851 ? 0.955 : 1); u += 1 / 64) {
       let bright = 0, lit = 0;
       for (const n of [u, u + 1]) for (const p of all) {
-        const light = p.light * glowIn((waveAt(water, n) - p.d) / speed, p.fade);
+        const light = p.light * lastsFor(water, n) * glowIn((waveAt(water, n) - p.d) / speed, p.fade);
         if (light > 0.03) lit++;
         if (light >= 0.55) bright++;
       }
-      // (320 px leaves a margin of forty beside the copy: half as many is all there is room for)
-      assert.ok(bright >= (w === 320 ? 16 : 24), `${w}: ${bright} at ${(u * STEPS).toFixed(1)}`);
+      // (320 px leaves a margin of forty beside the copy: fourteen are all there is room for)
+      assert.ok(bright >= (w === 320 ? 14 : 24), `${w}: ${bright} at ${(u * STEPS).toFixed(1)}`);
       most = Math.max(most, lit);
     }
     // Room for every light flaring besides (GUEST_LIGHTS, plankton.ts)
     assert.ok(most < 700, `${w}: ${most}`);
-    for (const p of all) if (away(w, p.x, p.y) < 4) assert.ok(p.light <= BEHIND_COPY);
-    for (const p of all) if (away(w, p.x, p.y) > 10) assert.ok(p.light >= 0.6);
+    if (w < 851) assert.equal(lastsFor(water, 1), 0);
+    const labels = lines(w).filter((l) => l.height < 19.5), from = (ls, p) => Math.min(...ls.map((l) => Math.hypot(Math.max(l.left - p.x, 0, p.x - l.left - l.width), Math.max(l.top - p.y, 0, p.y - l.top - l.height))));
+    for (const p of all) {
+      if (away(w, p.x, p.y) < 4) assert.ok(p.light <= BEHIND_COPY);
+      if (from(labels, p) < 8) assert.ok(p.light <= BEHIND_LABEL);
+      if (away(w, p.x, p.y) > 10 && from(labels, p) > 14) assert.ok(p.light >= 0.6);
+    }
   }
 });
 
@@ -202,6 +208,58 @@ test('the flukes are at the bottom of their stroke as the turn begins, and come 
     b = strokeAt(u);
   }
   assert.ok(top > 0.52, `down in ${1 - top} of a turn`);
+});
+/** The free swimmer: a slow beat of its own, faster on the way down like any whale's. */
+const freeAt = (t) => { const p = SWIM * t + 1; return p + 0.18 * Math.sin(p); };
+const drumAt = (t) => { const p = 2 * Math.PI * strokeAt(t / TURN); return p + 0.18 * Math.sin(p); };
+const lap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+/** Frames of a visit: here until `leave`, gone after. Asserts every frame; returns how long the tail took to fall in again. */
+const visit = (leave, { frame = 1 / 30, late = 0 } = {}) => {
+  let tail = { stroke: freeAt(0) + late, drum: drumAt(0), free: freeAt(0) };
+  for (let t = frame; t < leave + 12; t += frame) {
+    const here = t < leave, next = swimOn(tail, drumAt(t), freeAt(t), here, frame), by = next.stroke - tail.stroke;
+    assert.ok(by > 0, `stay ${leave}, ${t.toFixed(2)} s: backwards by ${by}`);
+    assert.ok(by <= 2 * (here ? DRUM : SWIM) * frame + 1e-9, `stay ${leave}, ${t.toFixed(2)} s: ${(by / frame).toFixed(1)} a second`);
+    tail = next;
+    // From the first wave on, it is the tail that sends it
+    if (here && t > 5) assert.ok(Math.abs(lap(tail.stroke - drumAt(t))) < 0.05, `${t}: ${lap(tail.stroke - drumAt(t))}`);
+    if (!here && astray(tail) < 0.02) return t - leave;
+  }
+  return Infinity;
+};
+test('however long the visitor stayed, the tail swims on into its own beat: never backwards, never in a flurry', () => {
+  for (const stay of [2, 10, 25, 120]) for (let late = 0; late < 6.3; late += 0.7) for (let more = 0; more < TURN; more += 0.4) for (const frame of [1 / 30, 1 / 15]) {
+    const took = visit(stay + more, { late, frame });
+    assert.ok(took < 7, `${stay + more}: ${took}`);
+  }
+  // Leaving before it is even there
+  for (let stay = 0.1; stay < 3; stay += 0.1) assert.ok(visit(stay) < 7);
+});
+test('a clock set anew or a tab long hidden does not throw the tail', () => {
+  const a = { stroke: 3, drum: 100, free: 3 };
+  const b = swimOn(a, 7.5, 3.03, true, 1 / 30);
+  assert.ok(b.stroke > 3 && b.stroke - 3 <= (2 * DRUM) / 30);
+  const c = swimOn(a, drumAt(600), 3.1, true, 600);
+  assert.ok(Math.abs(lap(c.stroke - drumAt(600))) < 1e-6);
+});
+test('a whale turning past the opposite pose keeps to the way round it set out on', () => {
+  const turned = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)))) * (180 / Math.PI);
+  const to = [0, 0, 0, 1], frame = 3;
+  const free = (i) => { const q = qMul(qAxisAngle([0, 1, 0], ((150 + frame * i) * Math.PI) / 180), qAxisAngle([1, 0, 0], 0.15)); return i % 7 < 3 ? q : q.map((v) => -v); };
+  let way = null, last = null, most = 0, jump = 0, lastOld = null, opposite = false;
+  for (let i = 0; i <= 30; i++) {
+    const k = (i + 1) / 32, from = free(i);
+    way = holdWay(way, from, to);
+    const now = turnAlong(way, k), old = qSlerp(from, to, k);
+    if (last) { most = Math.max(most, turned(last, now)); jump = Math.max(jump, turned(lastOld, old)); }
+    opposite ||= way.from[3] * way.to[3] < 0;
+    last = now; lastOld = old;
+  }
+  assert.ok(opposite, 'the poses crossed');
+  assert.ok(jump > 60, `asked every frame it would flip by ${jump}`);
+  // Its own turn, and one frame's share of the way
+  assert.ok(most < frame + 270 / 32, `${most}`);
+  assert.ok(turned(turnAlong(way, 1), to) < 1e-3 && turned(turnAlong(way, 0), free(30)) < 1e-3);
 });
 test('the turn starts from wherever the whale already is in its beat', () => {
   for (let beat = 0; beat < 1; beat += 0.07) {

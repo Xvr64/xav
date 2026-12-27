@@ -6,6 +6,7 @@
  */
 
 import { CELL_H, CELL_W, cellHash } from './planktonLife.ts';
+import type { Quat } from './whale3dPose.ts';
 
 export const BPM = 84;
 export const STEPS = 16;
@@ -88,6 +89,43 @@ export function turnOfStroke(beat: number): number {
     if (d < off) { off = d; best = i / 256; }
   }
   return best;
+}
+
+/** How fast the tail of a whale swimming at its ease comes round, and the drummer's (radians a second). */
+export const SWIM = 2 * Math.PI * 0.18, DRUM = (2 * Math.PI) / TURN;
+/** The tail as it is shown, with the two beats it goes between: the drummer's and the free swimmer's (radians). */
+export interface Tail { stroke: number; drum: number; free: number }
+/**
+ * The tail a frame later. It swims on into the beat it is wanted in, faster if it is behind and
+ * slower if it is ahead, and is never unwound: it does not beat backwards, nor at more than twice
+ * the pace of the swim it is going to, however long the visitor stayed. `elapsed` in seconds.
+ */
+export function swimOn(last: Tail, drum: number, free: number, drumming: boolean, elapsed: number): Tail {
+  const round = 2 * Math.PI, goal = drumming ? drum : free, pace = (drumming ? DRUM : SWIM) * elapsed;
+  // What the wanted beat itself moved on by; a clock that was set anew has not moved, it is elsewhere
+  const own = clamp(mod(goal - (drumming ? last.drum : last.free) + 0.5, round) - 0.5, 0, 2 * pace);
+  // Less than a beat behind, or a little ahead: whichever is sooner made good
+  const behind = mod(goal - own - last.stroke + 0.8 * Math.PI, round) - 0.8 * Math.PI;
+  const by = clamp(own + behind * (1 - Math.exp(-2.5 * elapsed)), Math.min(0.25 * pace, 0.05), 2 * pace);
+  return { stroke: last.stroke + by, drum, free };
+}
+/** How far the tail still is from the free swimmer's, whole beats aside. */
+export const astray = (t: Tail): number => Math.abs(mod(t.stroke - t.free + Math.PI, 2 * Math.PI) - Math.PI);
+
+/** The two poses a whale is turned between. */
+export interface Way { from: Quat; to: Quat }
+const facing = (q: Quat, as: Quat): Quat => (q[0] * as[0] + q[1] * as[1] + q[2] * as[2] + q[3] * as[3] < 0 ? [-q[0], -q[1], -q[2], -q[3]] : q);
+/**
+ * Which way round it turns: the shorter one as it sets out (`last` null), then the same one until it
+ * is there. Asked again every frame, a whale that swims past the opposite pose would change sides at once.
+ */
+export const holdWay = (last: Way | null, from: Quat, to: Quat): Way =>
+  last ? { from: facing(from, last.from), to: facing(to, last.to) } : { from, to: facing(to, from) };
+export function turnAlong({ from, to }: Way, k: number): Quat {
+  const half = Math.acos(clamp(from[0] * to[0] + from[1] * to[1] + from[2] * to[2] + from[3] * to[3], -1, 1)), s = Math.sin(half);
+  const a = s < 1e-3 ? 1 - k : Math.sin((1 - k) * half) / s, b = s < 1e-3 ? k : Math.sin(k * half) / s;
+  const q = from.map((v, i) => v * a + to[i] * b), size = Math.hypot(...q);
+  return size < 1e-3 ? to : (q.map((v) => v / size) as Quat);
 }
 
 // --- Place ---------------------------------------------------------------------------------------
@@ -203,6 +241,9 @@ export interface Plankter { d: number; x: number; y: number; light: number; fade
 interface Line { left: number; top: number; width: number; height: number }
 /** Behind a line of copy the wave goes on, faint enough to read through. */
 export const BEHIND_COPY = 0.25;
+/** The small labels (their lines are under 20 px high) are thinner and greyer: fainter still, and from further off. */
+export const BEHIND_LABEL = 0.1;
+const LABEL = 19.5;
 /** The least share of the lattice that answers, and how many are bright at once wherever the wave is. */
 const ANSWER = 0.17, FRONT = 40;
 /** How long a plankter stays at its brightest, seconds, and how long the last of its light can be seen. */
@@ -217,32 +258,42 @@ export const glowIn = (since: number, fade: number): number =>
  * lives there answer, and where even all of them are few they keep their light a little longer. `top` is the page's place of the screen's top edge (their cells are the page's).
  */
 export function plankters(water: Water, top: number, lines: readonly Line[]): Plankter[] {
+  // On a phone, once it is among the copy, it is a thinner and dimmer line, and as closely set
+  const narrows = (d: number) => (water.width < NARROW ? smooth(0.4, 0.5, (d - water.near) / (water.pace * STEPS)) : 0);
   const BIN = 8, cells: (Plankter & { lot: number })[] = [], room: number[] = [];
   for (let r = Math.floor(top / CELL_H); r * CELL_H < top + water.height; r++) for (let c = 0; c * CELL_W < water.width; c++) {
     // Off their cells by a few pixels: where many answer they must not show the lattice
     const x = (c + 0.5) * CELL_W + 7 * cellHash(c, r, 10) - 3.5, y = (r + 0.5) * CELL_H + 9 * cellHash(c, r, 11) - 4.5 - top;
-    let away = 99;
-    for (const l of lines) away = Math.min(away, Math.hypot(Math.max(l.left - x, 0, x - l.left - l.width), Math.max(l.top - y, 0, y - l.top - l.height)));
-    const clear = BEHIND_COPY + (1 - BEHIND_COPY) * smooth(4, 10, away);
+    let clear = 1;
+    for (const l of lines) {
+      const away = Math.hypot(Math.max(l.left - x, 0, x - l.left - l.width), Math.max(l.top - y, 0, y - l.top - l.height));
+      clear = Math.min(clear, l.height < LABEL ? BEHIND_LABEL + (1 - BEHIND_LABEL) * smooth(8, 14, away) : BEHIND_COPY + (1 - BEHIND_COPY) * smooth(4, 10, away));
+    }
     // Each answers in its own time, a hair late: a wave in water, not a circle drawn on it
-    const d = Math.hypot(x - water.x, y - water.y) + 14 * cellHash(c, r, 5), bin = Math.floor(d / BIN);
+    const d = Math.hypot(x - water.x, y - water.y) + 14 * cellHash(c, r, 5), bin = Math.floor(d / BIN), tight = narrows(d);
     if (clear > 0.95) room[bin] = (room[bin] ?? 0) + 1;
     // The brightest of them is still dimmer than a light being struck
-    cells.push({ d, x, y, light: clear * (0.6 + 0.24 * cellHash(c, r, 7)), fade: 0.06 + 0.34 * cellHash(c, r, 6) ** 4, glyph: Math.floor(cellHash(c, r, 4) * 6), lot: cellHash(c, r) });
+    cells.push({ d, x, y, light: clear * (0.6 + 0.24 * cellHash(c, r, 7) + tight * (0.07 - 0.21 * cellHash(c, r, 7))), fade: (0.06 + 0.34 * cellHash(c, r, 6) ** 4) * (1 - 0.7 * tight), glyph: Math.floor(cellHash(c, r, 4) * 6), lot: cellHash(c, r) });
   }
   // Bright at once: those the wave passed within the time one holds its light
   const width = Math.max(1, Math.round((HOLD * waveSpeed(water)) / BIN));
   const share = (bin: number) => {
     let open = 0;
     for (let b = bin - width; b <= bin + width; b++) open += room[b] ?? 0;
-    return Math.max(ANSWER, FRONT / Math.max(1, (open * width) / (2 * width + 1)));
+    return Math.max(ANSWER, FRONT * (1 + 0.5 * narrows(bin * BIN)) / Math.max(1, (open * width) / (2 * width + 1)));
   };
   const shares: number[] = [];
   return cells
     .filter((p) => { const bin = Math.floor(p.d / BIN); shares[bin] ??= share(bin); return p.lot < (p.light < 0.55 ? ANSWER : shares[bin]); })
-    .map(({ lot: _, ...p }) => ({ ...p, fade: p.fade + (p.light < 0.55 ? 0 : 0.3) * clamp(shares[Math.floor(p.d / BIN)] - 0.8, 0, 1) }))
+    .map(({ lot: _, ...p }) => ({ ...p, fade: p.fade + (p.light < 0.55 ? 0 : 0.3 - 0.05 * narrows(p.d)) * clamp(shares[Math.floor(p.d / BIN)] - 0.8, 0, 1) }))
     .sort((a, b) => a.d - b.d);
 }
+/**
+ * How much of a wave is still to be seen `turns` after it left. On a phone it has gone by the last
+ * step and lets go before the next stroke, so there is only ever one; a wide screen's far corners
+ * are still being crossed then.
+ */
+export const lastsFor = (water: Water, turns: number): number => (water.width < NARROW ? 1 - smooth(0.955, 1, turns) : 1);
 /** CSS px a second. */
 export const waveSpeed = (water: Water): number => water.pace / STEP;
 
