@@ -189,7 +189,7 @@ void skinWhale(float spine, vec3 offset, vec3 nrm, float part, int row, out vec3
 }
 `;
 
-const WHALE_VS = /* glsl */ `
+export const WHALE_VS = /* glsl */ `
 ${SKIN_GLSL}
 in float aSpine;
 in vec4 aInfo;
@@ -219,7 +219,11 @@ void main() {
 }
 `;
 
-const WHALE_FS = /* glsl */ `
+/**
+ * The whale's surface. Defined with LENS_TONE it stops one step before the glyphs: the tone they are
+ * engraved from is the picture itself (whaleLens.ts), on the same skin, light, eye and marks.
+ */
+export const WHALE_FS = /* glsl */ `
 precision highp float;
 in vec3 vViewN;
 in vec3 vViewPos;
@@ -228,9 +232,13 @@ in vec4 vMarks;
 in vec3 vViewTan;
 in vec3 vRestPos;
 in vec3 vRestN;
+#ifdef LENS_TONE
+out vec4 gTone;
+#else
 layout(location = 0) out vec4 gInk;
 layout(location = 1) out vec4 gMask;
 layout(location = 2) out vec4 gMarks;
+#endif
 uniform vec3 uLight;
 uniform vec2 uDepthRange;
 uniform float uDissolve;
@@ -385,6 +393,10 @@ void main() {
     float wander = (skinNoise(vRestPos * vec3(34.0, 34.0, 1.1)) - 0.5) * 1.9;
     float wave = cos(out1 * 17.0 - 2.6 + wander);
     float fade = exp(-out1 * 1.15) * smoothstep(0.03, 0.12, out1);
+#ifdef LENS_TONE
+    // Cut deep to survive the glyphs; seen on the skin itself they are only folds
+    fade *= 0.4;
+#endif
     float skin = clamp(ink * (1.0 + 1.5 * wave * fade) + 0.1 * wave * fade, 0.02, 1.0);
     // The ball, wet and round under the lids
     vec2 g = e - vec2(uEye.y * 0.4, uEye.z * 0.15);
@@ -421,6 +433,10 @@ void main() {
     float lit = max(0.0, dot(n, toLamp * inversesqrt(max(q, 1e-6)))) * exp(-q / (uLampReach * uLampReach));
     ink += (1.0 - ink) * uInvert * uLamp.w * (1.0 - lampless) * lit * 0.62 * (1.0 - 0.45 * grooveCs * pouch);
   }
+#ifdef LENS_TONE
+  // The mouth is a crease the glyphs draw as a line; on the skin itself it is a shadow
+  gTone = vec4(clamp(ink * (1.0 - 0.7 * mouth), 0.0, 1.0), 0.0, 0.0, 1.0);
+#else
   gInk = vec4(clamp(ink, 0.0, 1.0), depth, n.x * 0.5 + 0.5, n.y * 0.5 + 0.5);
   // Screen direction of the body axis (for hatching along the form), and how strongly it shows
   vec2 tan2 = normalize(vViewTan).xy;
@@ -430,10 +446,11 @@ void main() {
   gMask = vec4(mouth, eye, axial, coverage);
   // Engraving marks: pleat pouch, groove line, tubercles, and appendages (kept pale and crisp)
   gMarks = vec4(pleat, groove * pleat, knob, vInfo.x > 0.5 && vInfo.x < 3.5 ? 1.0 : 0.0);
+#endif
 }
 `;
 
-const QUAD_VS = /* glsl */ `
+export const QUAD_VS = /* glsl */ `
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
@@ -650,7 +667,11 @@ void main() {
 }
 `;
 
-const COMPOSITE_FS = /* glsl */ `
+/**
+ * The composite. A moment may put its own words in it (whaleLens.ts): `head` before main, `cell` once
+ * the cell is known and before it is drawn or left as water. Without them it is the shader below.
+ */
+export const compositeShader = ({ head = '', cell = '' } = {}) => /* glsl */ `
 precision highp float;
 uniform sampler2D uCells;
 uniform sampler2D uAtlas;
@@ -673,12 +694,12 @@ uniform float uConsumed;
 uniform vec4 uGlow[2];
 uniform float uIrisGain;
 ${MEMORY_CELL_KEY}
-out vec4 outColor;
+out vec4 outColor;${head}
 void main() {
   vec2 fc = vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y);
   ivec2 cell = ivec2(floor(fc / uCell));
   vec4 c = texelFetch(uCells, cell, 0);
-  float gi = floor(c.r * 255.0 + 0.5);
+  float gi = floor(c.r * 255.0 + 0.5);${cell}
   // Nothing but the glyphs: no panel and no fill. Behind a line of copy the engraving thins by
   // the reading veil (whaleVeil.ts): the tone almost clears and the contour only softens, so the
   // silhouette stays whole while the text in front of it stays readable. Across the reading
@@ -742,6 +763,19 @@ const setRgb = (v: THREE.Vector3, c: [number, number, number]) => v.set(c[0] / 2
 
 // ---- Renderer -----------------------------------------------------------------------------------
 
+/**
+ * A moment that looks into the whales (whaleLens.ts). While it is open it draws its picture from the
+ * same geometry, skin and pose, and its material takes the composite's place for that frame. Closed,
+ * or never there, the whales are drawn by exactly the passes, programs and values they always were.
+ */
+export interface WhaleLensLayer {
+  readonly open: boolean;
+  readonly composite: THREE.ShaderMaterial;
+  /** After the cells, before the composite. */
+  draw(): void;
+  dispose(): void;
+}
+
 export interface WhaleAsciiRendererOptions {
   maxWhales?: number;
   /** G-buffer resolution relative to CSS px. */
@@ -759,6 +793,9 @@ export class WhaleAsciiRenderer {
   readonly skinTexture: THREE.DataTexture;
   readonly pivotUniforms: { uPivotL: { value: THREE.Vector3 }; uPivotR: { value: THREE.Vector3 }; uPivotF: { value: THREE.Vector3 } };
   lost = false;
+  /** How many times the context has come back: what a layer has linked is gone with each. */
+  restores = 0;
+  lens: WhaleLensLayer | null = null;
   onContextLost: (() => void) | null = null;
 
   private readonly scene = new THREE.Scene();
@@ -801,6 +838,7 @@ export class WhaleAsciiRenderer {
   };
   private readonly onRestored = () => {
     this.lost = false;
+    this.restores++;
     this.atlasKey = '';
     this.skinTexture.needsUpdate = true;
     this.veilDirty = true;
@@ -915,7 +953,7 @@ export class WhaleAsciiRenderer {
     this.compositeMaterial = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: QUAD_VS,
-      fragmentShader: COMPOSITE_FS,
+      fragmentShader: compositeShader(),
       transparent: true,
       premultipliedAlpha: true,
       blending: THREE.CustomBlending,
@@ -1136,6 +1174,11 @@ export class WhaleAsciiRenderer {
     this.atlasKey = '';
   }
 
+  /** What the lens shares with the passes here: the meshes with their live uniforms, the composite's values, the mask. */
+  get bodies() {
+    return { whales: this.whales as readonly { mesh: THREE.Mesh; material: THREE.ShaderMaterial }[], composite: this.compositeMaterial, mask: this.gbuffer.textures[1] };
+  }
+
   render(drawOverlay = true, profileMemories = false) {
     if (this.lost) return;
     const r = this.renderer;
@@ -1246,7 +1289,13 @@ export class WhaleAsciiRenderer {
       this.syncVeil(cw, ch, W, H);
       pu.uVeil.value = this.veilTexture;
       pu.uVeilAmount.value = this.veilAmount;
+      const lens = this.lens?.open ? this.lens : null;
+      if (lens) {
+        lens.draw();
+        r.setRenderTarget(null);
+      }
       this.quad.material = this.compositeMaterial;
+      if (lens) this.quad.material = lens.composite;
       r.render(this.quadScene, this.quadCamera);
       if (flying && memoryWater.phase < LAND_END + 0.03) {
         this.current ??= new WhaleMemoryCurrent(memoryWater.landings!);
@@ -1299,6 +1348,8 @@ export class WhaleAsciiRenderer {
     this.cells.dispose();
     this.previousCells?.dispose();
     this.current?.dispose();
+    this.lens?.dispose();
+    this.lens = null;
     this.atlasTexture?.dispose();
     this.veilTexture.dispose();
     this.skinTexture.dispose();
