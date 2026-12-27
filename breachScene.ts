@@ -489,9 +489,7 @@ export const SHEETS: { wide: Sheet[]; narrow: Sheet[] } = {
   wide: [
     { x: -314, base: 150, height: 300, lean: -38, peak: 4.8, front: true, fingers: [[-0.72, 0.83], [-0.18, 1], [0.34, 0.7], [0.8, 0.66]] },
     { x: -45, base: 90, height: 210, lean: -22, peak: 4.74, front: true, fingers: [[-0.6, 1], [0.08, 0.72], [0.7, 0.86]] },
-    { x: 70, base: 60, height: 120, lean: -8, peak: 4.72, front: false, fingers: [[-0.45, 0.78], [0.5, 1]] },
-    { x: 318, base: 110, height: 170, lean: 14, peak: 4.88, front: true, fingers: [[-0.68, 0.68], [0.02, 0.8], [0.66, 1]] },
-    { x: 434, base: 40, height: 80, lean: 30, peak: 4.95, front: false, fingers: [[-0.4, 0.7], [0.5, 1]] }
+    { x: 70, base: 60, height: 120, lean: -8, peak: 4.72, front: false, fingers: [[-0.45, 0.78], [0.5, 1]] }
   ],
   narrow: [
     { x: -120, base: 90, height: 210, lean: -30, peak: 4.8, front: true, fingers: [[-0.66, 0.8], [-0.02, 1], [0.66, 0.68]] },
@@ -502,6 +500,8 @@ export const SHEETS: { wide: Sheet[]; narrow: Sheet[] } = {
 };
 /** The drops flung clear of the sheets, and the share of them that goes left with the head. */
 const LOOSE = { wide: 130, narrow: 56, left: 0.6 };
+/** On a wide screen the throw is one gesture, tall at the left and gone past here (px from the fall): over the tail only the swell. */
+const THROW_ENDS = 205;
 /** The thrown water's own two blues, before the whale and behind it, as tones; the whale's ink is -1. */
 export const FRONT = -2, BACK = 2;
 /** How high thrown water stands `age` seconds on, of a throw that reaches 1 at `rise`: up fast, down slowly. */
@@ -582,6 +582,7 @@ function loose(t: number, v: View, narrow: boolean, back: boolean, size: number,
     if (age <= 0) continue;
     const side = hash(i, 31) < LOOSE.left ? -1 : 1, from = cx + side * spread * hash(i, 34) ** 0.8;
     const x = from + side * (60 + 260 * hash(i, 38)) * size * age, y = edgeAt(from, t, v) - thrown(age, rise) * high * (0.14 + 0.86 * hash(i, 37) ** 1.8) * (side < 0 ? 1 : 0.62);
+    if (!narrow && x > cx + THROW_ENDS * size) continue;
     if (y < edgeAt(from, t, v)) fling(m, x, y, (0.5 + 0.45 * hash(i, 39)) * (1 - smooth(0.62, 0.82, age)), FREE[i % 5], back ? BACK : FRONT);
   }
 }
@@ -591,6 +592,7 @@ function lip(t: number, v: View, narrow: boolean, size: number, m: Marks) {
   const shown = smooth(0, 0.08, since) * (1 - smooth(0.45, 0.75, since)), n = Math.floor(reach / 6);
   let run = 0, gap = 0;
   for (let c = -n, piece = 0; c <= n; c++) {
+    if (!narrow && c * 6 > THROW_ENDS * size) break;
     if (gap > 0) { gap--; continue; }
     if (run <= 0) { piece++; run = 4 + Math.floor(hash(piece, 45) * 10); }
     const x = cx + c * 6, sag = Math.sqrt(1 - (c / (n + 1)) ** 2), y = edgeAt(x, t, v) + 5 + 14 * sag;
