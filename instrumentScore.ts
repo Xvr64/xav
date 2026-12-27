@@ -5,6 +5,8 @@
  * in): oceanInstrument.ts plays it, plankton.ts draws it, decodeAudio.ts gives it its voices.
  */
 
+import { CELL_H, CELL_W, cellHash } from './planktonLife.ts';
+
 export const BPM = 84;
 export const STEPS = 16;
 /** One turn is a bar of sixteenths: the whale's one stroke, 2.86 s. */
@@ -95,22 +97,30 @@ export interface Water { width: number; height: number; x: number; y: number; ne
 
 /** Below this the copy takes the whole width and the water is what is left under it (whaleEye.ts). */
 const NARROW = 851;
-export function waterFor(width: number, height: number): Water {
+/** `foot` is where the copy ends: on a phone the flukes beat in the water under it, whole, for the
+ * length of their stroke (the tail stock and both tips stay on the screen). */
+export function waterFor(width: number, height: number, foot = 0.756 * height): Water {
   const narrow = width < NARROW;
-  const x = width * (narrow ? 0.74 : 0.8), y = height * (narrow ? 0.875 : 0.62);
+  const x = width * (narrow ? 0.63 : 0.8);
+  const y = narrow ? clamp(foot + 0.25 * (height - foot), 0.8 * height, 0.875 * height) : 0.62 * height;
   const near = narrow ? 58 : 120;
   const far = Math.max(...[0, width].flatMap((cx) => [0, height].map((cy) => Math.hypot(cx - x, cy - y))));
-  return { width, height, x, y, near, pace: (far - near) / STEPS };
+  // On a phone the last steps would otherwise be spent in one corner, where there is hardly any wave to see
+  return { width, height, x, y, near, pace: (far * (narrow ? 0.9 : 1) - near) / STEPS };
 }
 /** The wave's radius, `turns` after it left the flukes. */
 export const waveAt = (water: Water, turns: number): number => water.near + water.pace * STEPS * turns;
-export const stepAt = (water: Water, x: number, y: number): number =>
-  clamp(Math.round((Math.hypot(x - water.x, y - water.y) - water.near) / water.pace), 0, STEPS - 1);
+/** The nearest of the arcs the wave reaches on a beat. Past the last, it is there as the next turn begins. */
+const arcAt = (water: Water, x: number, y: number): number =>
+  Math.max(0, Math.round((Math.hypot(x - water.x, y - water.y) - water.near) / water.pace));
+export const stepAt = (water: Water, x: number, y: number): number => arcAt(water, x, y) % STEPS;
 
 /** How clear of copy a place is, 0 (on a line) … 1. */
 export type Open = (x: number, y: number) => number;
 /** Clear enough for a light to stand in. */
 export const OPEN_ENOUGH = 0.2;
+/** And for one the visitor drops: ten pixels from a line of copy is already water. */
+export const TAP_ENOUGH = 0.04;
 const EDGE = 18;
 const inside = (w: Water, x: number, y: number) => x > EDGE && y > EDGE && x < w.width - EDGE && y < w.height - EDGE;
 
@@ -172,16 +182,69 @@ export function spotFor(water: Water, heights: readonly number[], open: Open, st
  * reaches on a beat, so what is seen and what is heard are one. Null on copy or outside the water.
  */
 export function settle(water: Water, open: Open, x: number, y: number): (Spot & { step: number }) | null {
-  if (!(x >= 0 && y >= 0 && x <= water.width && y <= water.height) || open(x, y) < OPEN_ENOUGH) return null;
-  const d = Math.hypot(x - water.x, y - water.y) || 1, near = stepAt(water, x, y);
-  const by = [near, near + 1, near - 1].filter((s) => s >= 0 && s < STEPS);
-  for (const step of by) {
-    const r = water.near + water.pace * step;
-    const to = { x: water.x + ((x - water.x) / d) * r, y: water.y + ((y - water.y) / d) * r };
-    if (Math.hypot(to.x - x, to.y - y) < water.pace * 1.2 && inside(water, to.x, to.y) && open(to.x, to.y) >= OPEN_ENOUGH) return { ...to, step };
+  if (!(x >= 0 && y >= 0 && x <= water.width && y <= water.height) || open(x, y) < TAP_ENOUGH) return null;
+  const a = Math.atan2(y - water.y, x - water.x), near = arcAt(water, x, y);
+  for (const arc of [near, near + 1, near - 1]) {
+    if (arc < 0) continue;
+    const r = water.near + water.pace * arc;
+    // Straight in or out first, then a little along the arc: between two lines of copy that is the only way
+    for (const aside of [0, 8, -8, 16, -16, 24, -24, 32, -32]) {
+      const to = { x: water.x + Math.cos(a + aside / r) * r, y: water.y + Math.sin(a + aside / r) * r };
+      if (Math.hypot(to.x - x, to.y - y) < water.pace * 1.2 && inside(water, to.x, to.y) && open(to.x, to.y) >= TAP_ENOUGH) return { ...to, step: arc % STEPS };
+    }
   }
-  return { x, y, step: near };
+  return { x, y, step: near % STEPS };
 }
+
+// --- The wave ------------------------------------------------------------------------------------
+
+/** One plankter the wave wakes: how far from the flukes, where, how bright, how long, which glyph. */
+export interface Plankter { d: number; x: number; y: number; light: number; fade: number; glyph: number }
+interface Line { left: number; top: number; width: number; height: number }
+/** Behind a line of copy the wave goes on, faint enough to read through. */
+export const BEHIND_COPY = 0.25;
+/** The least share of the lattice that answers, and how many are bright at once wherever the wave is. */
+const ANSWER = 0.17, FRONT = 40;
+/** How long a plankter stays at its brightest, seconds, and how long the last of its light can be seen. */
+const HOLD = 0.11;
+export const TRAIL = 0.95;
+export const glowIn = (since: number, fade: number): number =>
+  since <= 0 ? 0 : Math.min(1, since / 0.04) * Math.exp(-Math.max(0, since - HOLD) / fade);
+
+/**
+ * The plankters the wave will wake, nearest the flukes first: the same ones the whole visit. It is
+ * as strong on the last step as on the first: where little of its arc is open water, more of the
+ * lives there answer, and where even all of them are few they keep their light a little longer. `top` is the page's place of the screen's top edge (their cells are the page's).
+ */
+export function plankters(water: Water, top: number, lines: readonly Line[]): Plankter[] {
+  const BIN = 8, cells: (Plankter & { lot: number })[] = [], room: number[] = [];
+  for (let r = Math.floor(top / CELL_H); r * CELL_H < top + water.height; r++) for (let c = 0; c * CELL_W < water.width; c++) {
+    // Off their cells by a few pixels: where many answer they must not show the lattice
+    const x = (c + 0.5) * CELL_W + 7 * cellHash(c, r, 10) - 3.5, y = (r + 0.5) * CELL_H + 9 * cellHash(c, r, 11) - 4.5 - top;
+    let away = 99;
+    for (const l of lines) away = Math.min(away, Math.hypot(Math.max(l.left - x, 0, x - l.left - l.width), Math.max(l.top - y, 0, y - l.top - l.height)));
+    const clear = BEHIND_COPY + (1 - BEHIND_COPY) * smooth(4, 10, away);
+    // Each answers in its own time, a hair late: a wave in water, not a circle drawn on it
+    const d = Math.hypot(x - water.x, y - water.y) + 14 * cellHash(c, r, 5), bin = Math.floor(d / BIN);
+    if (clear > 0.95) room[bin] = (room[bin] ?? 0) + 1;
+    // The brightest of them is still dimmer than a light being struck
+    cells.push({ d, x, y, light: clear * (0.6 + 0.24 * cellHash(c, r, 7)), fade: 0.06 + 0.34 * cellHash(c, r, 6) ** 4, glyph: Math.floor(cellHash(c, r, 4) * 6), lot: cellHash(c, r) });
+  }
+  // Bright at once: those the wave passed within the time one holds its light
+  const width = Math.max(1, Math.round((HOLD * waveSpeed(water)) / BIN));
+  const share = (bin: number) => {
+    let open = 0;
+    for (let b = bin - width; b <= bin + width; b++) open += room[b] ?? 0;
+    return Math.max(ANSWER, FRONT / Math.max(1, (open * width) / (2 * width + 1)));
+  };
+  const shares: number[] = [];
+  return cells
+    .filter((p) => { const bin = Math.floor(p.d / BIN); shares[bin] ??= share(bin); return p.lot < (p.light < 0.55 ? ANSWER : shares[bin]); })
+    .map(({ lot: _, ...p }) => ({ ...p, fade: p.fade + (p.light < 0.55 ? 0 : 0.3) * clamp(shares[Math.floor(p.d / BIN)] - 0.8, 0, 1) }))
+    .sort((a, b) => a.d - b.d);
+}
+/** CSS px a second. */
+export const waveSpeed = (water: Water): number => water.pace / STEP;
 
 /** What the water plays before anyone has touched it: [step, rung], and the note a step gets from the keyboard. */
 export const OPENING: readonly (readonly [number, number])[] = [[0, 0], [2, 13], [4, 7], [6, 2], [9, 10], [10, 0], [12, 8]];

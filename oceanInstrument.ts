@@ -14,13 +14,13 @@ import type { MomentScene } from './momentHost';
 import { ambientCamera } from './ambientWhaleScene';
 import { decodeSoundEnabled, disableDecodeSound, enableDecodeSound, onDecodeSoundChange, playWaterVoice, soundClock, stopWaterVoices } from './decodeAudio';
 import {
-  LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TURN, createScheduler, flashAt, pitchOf, rungAt, rungForStep, settle, sinceStep,
-  spotFor, stepAt, strokeAt, tune, turnOfStroke, voiceOf, waterFor, waveAt, type Water
+  LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TAP_ENOUGH, TRAIL, TURN, createScheduler, flashAt, glowIn, pitchOf, plankters, rungAt,
+  rungForStep, settle, sinceStep, spotFor, strokeAt, tune, turnOfStroke, voiceOf, waterFor, waveAt, waveSpeed, type Plankter, type Water
 } from './instrumentScore';
 import { registerFilm } from './moments';
 import { fixedCopy, readingZones, whaleStage } from './oceanDirection';
 import { GLYPH, TONE, joinPlankton, refreshGuests, type AddLight, type PlanktonGuest } from './plankton';
-import { CELL_H, CELL_W, SHARE, cellHash } from './planktonLife';
+import { cellHash } from './planktonLife';
 import { isOpenWaterClick } from './sonarPing';
 import { articulate, blendArticulation, orientWhale, qRotate, qSlerp, skinFrames, vNorm, type Quat } from './whale3dPose';
 import type { V3 } from './whale3dAnatomy';
@@ -44,6 +44,8 @@ const seconds = () => performance.now() / 1000;
 const REACH = 44;
 /** How near a tap must be to a light to take it back. */
 const TAKE = { touch: 26, mouse: 19 };
+/** Reduced motion shows this one instant of the turn: the wave on the third step's arc, its light just struck. */
+const STILL = 2 * STEP + 0.04;
 
 // --- The drummer ---------------------------------------------------------------------------------
 
@@ -76,7 +78,8 @@ const drummer = (() => {
         met = null;
         off = 0;
       }
-      const k = ease(amount), pose = width < 851 ? POSE.narrow : POSE.wide;
+      // Out from behind the copy first (to the side of it, on a phone under it), then into the dive
+      const k = ease(amount), clear = ease(amount * 1.6), out = width < 851 ? 1 : 0, pose = width < 851 ? POSE.narrow : POSE.wide;
       const mine = articulate({ distance: beat(), stride: 1, effort: 1.05, powerStroke: 0.18, turn: 0.12, climb: -0.1 });
       const free = w.articulation;
       const between = (mine.stroke - free.stroke) % (2 * Math.PI);
@@ -91,7 +94,7 @@ const drummer = (() => {
         (1 - ((water.y + top - scrollY) / height) * 2) * camera.halfH * far - reach[1],
         z - reach[2]
       ];
-      w.position = w.position.map((v, i) => v + (at[i] - v) * k) as V3;
+      w.position = w.position.map((v, i) => v + (at[i] - v) * (i === out ? clear : k)) as V3;
       w.scale += (scale - w.scale) * k;
       w.quaternion = qSlerp(w.quaternion, quaternion, k) as Quat;
       ascii.setWhale(0, w);
@@ -111,35 +114,6 @@ const drummer = (() => {
   };
 })();
 
-// --- The wave ------------------------------------------------------------------------------------
-
-/** How long the longest-lit plankter the wave wakes stays lit, seconds. */
-const TRAIL = 0.95;
-/** The share of the water's plankters that answer it. */
-const ANSWER = 0.42;
-
-/** The plankters the wave will wake, nearest the flukes first: the same ones the whole visit. */
-function plankters(water: Water, top: number, open: (x: number, y: number) => number) {
-  const found: { d: number; x: number; y: number; light: number; fade: number; glyph: number }[] = [];
-  const first = Math.floor(top / CELL_H);
-  for (let r = first; r * CELL_H < top + water.height; r++) for (let c = 0; c * CELL_W < water.width; c++) {
-    if (cellHash(c, r) >= SHARE * ANSWER) continue;
-    const x = (c + 0.5) * CELL_W, y = (r + 0.5) * CELL_H - top;
-    const clear = open(x, y);
-    if (clear < 0.05) continue;
-    const own = cellHash(c, r, 5), last = cellHash(c, r, 6);
-    found.push({
-      // Each answers in its own time, a hair late: a wave in water, not a circle drawn on it
-      d: Math.hypot(x - water.x, y - water.y) + 16 * own,
-      x, y,
-      light: clear * (0.4 + 0.6 * cellHash(c, r, 7)),
-      fade: 0.07 + 0.36 * last ** 4,
-      glyph: Math.floor(cellHash(c, r, 4) * 6)
-    });
-  }
-  return found.sort((a, b) => a.d - b.d);
-}
-
 export function arrive(host: { changed(): void }): MomentScene {
   const section = document.getElementById('interests');
   const page = section?.closest('main') ?? section;
@@ -148,7 +122,7 @@ export function arrive(host: { changed(): void }): MomentScene {
 
   let water = waterFor(innerWidth, innerHeight), top = 0, heights: number[] = [];
   let lines: { left: number; top: number; width: number; height: number }[] = [];
-  let wave: ReturnType<typeof plankters> = [];
+  let wave: Plankter[] = [];
   const open = (x: number, y: number) => openWater(lines, x, y, REACH);
 
   /** When the flukes were last at the bottom of their stroke, and when the first wave leaves them. */
@@ -163,15 +137,15 @@ export function arrive(host: { changed(): void }): MomentScene {
   };
   /** Where the copy, the flukes and the lights are on this screen. Reads the layout: on arrival and on resize only. */
   const lay = () => {
-    water = waterFor(innerWidth, innerHeight);
     const box = section?.getBoundingClientRect();
     top = Math.round((box?.bottom ?? innerHeight) + scrollY - innerHeight);
     const down = scrollY - top;
     lines = readingZones.read().map((r) => ({ left: r.left, top: r.top + down, width: r.width, height: r.height }));
+    water = waterFor(innerWidth, innerHeight, lines.reduce((foot, l) => Math.max(foot, l.top + l.height), 0) || undefined);
     // The depth gauge's box is its strokes; the chapter's name stands to their left
     for (const r of fixedCopy.rects) { const name = r.height > 100 ? 72 : 0; lines.push({ left: r.left - name, top: r.top, width: r.width + name, height: r.height }); }
     heights = tune(water, open);
-    wave = plankters(water, top, open);
+    wave = plankters(water, top, lines);
     const key = `${innerWidth}x${innerHeight}`;
     if (!score || scoreFor !== key) {
       // Another screen is other water: every light keeps its beat and finds a new place on it
@@ -182,10 +156,11 @@ export function arrive(host: { changed(): void }): MomentScene {
     }
   };
 
-  const time = () => film ?? seconds();
+  const time = () => film ?? (still() ? STILL : seconds());
   /** The clock the whale beats to. */
-  const beat = () => strokeAt(still() || !Number.isFinite(origin) ? 0.05 : (time() - origin) / TURN);
+  const beat = () => strokeAt(Number.isFinite(origin) ? (time() - origin) / TURN : 0);
   const begin = (turn: number) => {
+    if (still()) { origin = begins = 0; return; }
     origin = seconds() - turn * TURN;
     // The first wave leaves the flukes once they are nearly where it starts from
     begins = origin + TURN * (turn > 0.4 ? 2 : 1);
@@ -196,7 +171,7 @@ export function arrive(host: { changed(): void }): MomentScene {
   const drawWave = (now: number, down: number, add: AddLight) => {
     if (now < begins) return;
     const turns = (now - origin) / TURN, first = Math.floor(turns);
-    const speed = (water.pace * STEPS) / TURN;
+    const speed = waveSpeed(water);
     // This turn's wave, and what the last one is still leaving behind
     for (let n = first; n >= first - 1; n--) {
       if (origin + n * TURN < begins - 1e-3) continue;
@@ -206,11 +181,9 @@ export function arrive(host: { changed(): void }): MomentScene {
       for (i--; i >= 0; i--) {
         const p = wave[i], since = (r - p.d) / speed;
         if (since > TRAIL) break;
-        const glow = Math.min(1, since / 0.05) * Math.exp(-Math.max(0, since - 0.05) / p.fade);
+        const glow = glowIn(since, p.fade);
         if (glow < 0.03) continue;
-        // It spreads thin on its way, as a wave does
-        const spread = 1 / (1 + (0.6 * r) / (water.pace * STEPS));
-        add(p.x, p.y + down, glow * p.light * spread * faded, p.glyph, since < 0.12 ? TONE.pale : since < 0.4 ? TONE.cyan : TONE.blue);
+        add(p.x, p.y + down, glow * p.light * faded, p.glyph, since < 0.12 ? TONE.pale : since < 0.4 ? TONE.cyan : TONE.blue);
       }
     }
   };
@@ -222,7 +195,7 @@ export function arrive(host: { changed(): void }): MomentScene {
     // The first wave is what lights the opening pattern; a light just left answers its own tap
     if (hit < begins - LEAD || !(hit > l.born)) { since = age - LEAD; hit = l.born; }
     const lit = Number.isFinite(l.born) || still() ? 1 : clamp01((now - (begins + l.step * STEP)) / 0.12);
-    const flash = still() ? 0 : flashAt(since) * faded;
+    const flash = flashAt(since) * faded;
     add(x, y, 0.6 * lit * (1 - flash) * faded, GLYPH.plus, TONE.placed);
     if (flash <= 0 || since > 1.2) return;
     add(x, y, flash, GLYPH.star, TONE.struck);
@@ -283,8 +256,8 @@ export function arrive(host: { changed(): void }): MomentScene {
         faded = clamp01(1 - (now - leaving) / 0.35);
         if (!faded) { gone?.(); gone = null; return; }
       } else play();
-      const t = film ?? now, down = top - scroll;
-      if (!still()) drawWave(t, down, add);
+      const t = film ?? (still() ? STILL : now), down = top - scroll;
+      drawWave(t, down, add);
       for (const l of score) drawLight(l, t, down, add);
       drawChoice(down, add);
     }
@@ -315,7 +288,7 @@ export function arrive(host: { changed(): void }): MomentScene {
     // Behind a dialog or the console the water is not being played
     if (document.querySelector('[aria-modal="true"]') || !isOpenWaterClick(e.target, String(getSelection() ?? ''))) return;
     const x = e.clientX, y = e.clientY + scrollY - top;
-    if (open(x, y) <= 0) return;
+    if (open(x, y) < TAP_ENOUGH) return;
     const reach = (e as PointerEvent).pointerType === 'mouse' ? TAKE.mouse : TAKE.touch;
     let near = -1, d = reach;
     score.forEach((l, i) => { const away = Math.hypot(l.x - x, l.y - y); if (away < d) { d = away; near = i; } });
@@ -330,9 +303,11 @@ export function arrive(host: { changed(): void }): MomentScene {
   };
   // A hidden tab has no frames: what was already handed to the sound is taken back here
   const onHide = () => { if (document.hidden) hush(); };
+  const onMotion = () => { origin = NaN; begins = Infinity; begin(0); whaleStage.refresh?.(); refreshGuests(); };
   const onResize = () => { lay(); drummer.beat(water, top, beat, null); changed(); };
 
   lay();
+  if (still()) begin(0);
   let gone = joinPlankton(guest);
   const joined = !!gone;
   if (joined) drummer.beat(water, top, beat, begin);
@@ -341,6 +316,7 @@ export function arrive(host: { changed(): void }): MomentScene {
   document.addEventListener('focusout', onBlur);
   document.addEventListener('visibilitychange', onHide);
   addEventListener('resize', onResize);
+  motion.addEventListener('change', onMotion);
   const quiet = onDecodeSoundChange(() => host.changed());
   const unfilm = registerFilm('instrument', {
     chapter: 'interests',
@@ -361,6 +337,7 @@ export function arrive(host: { changed(): void }): MomentScene {
       document.removeEventListener('focusout', onBlur);
       document.removeEventListener('visibilitychange', onHide);
       removeEventListener('resize', onResize);
+      motion.removeEventListener('change', onMotion);
       quiet();
       unfilm();
       if (still() || document.hidden) { gone?.(); gone = null; }

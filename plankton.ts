@@ -92,8 +92,10 @@ export interface PlanktonGuest {
    * performance.now(), `top` the scroll the water is drawn at. Lights go on screen, in CSS px. */
   step(now: number, top: number, add: AddLight): void;
 }
+/** While a guest plays, the farther whale's tail stirs a cloud of its own, dimmed to this: one event in the water at a time. */
+const AWAY_LIGHT = 0.3;
 /** Lights kept for guests, beyond the plankton's own: neither ever goes out to make room for the other. */
-export const GUEST_LIGHTS = 1000;
+export const GUEST_LIGHTS = 1300;
 const guests = new Set<PlanktonGuest>();
 let wakeGuests: (() => void) | null = null;
 /** Join the water; null where there is none (`?ocean=none`, no WebGL). Returns how to leave it. */
@@ -186,12 +188,13 @@ export function mountPlankton(): () => void {
   canvas.setAttribute('aria-hidden', 'true');
   canvas.width = canvas.height = 1;
   const capacity = innerWidth < 768 ? 560 : CAPACITY;
-  const lights = createLights(canvas, capacity + (moments.instrument ? GUEST_LIGHTS : 0), () => still());
+  const lights = createLights(canvas, capacity + (moments.instrument ? GUEST_LIGHTS + capacity / 2 : 0), () => still());
   if (!lights) return () => {};
   document.body.appendChild(canvas);
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const life = createPlankton(capacity);
+  const away = moments.instrument ? createPlankton(capacity / 2) : null;
   let dpr = 1, strength = 0, frame = 0, last = 0, lastScroll = seaLattice(), drawn = false, sized = false;
   const hand = { x: NaN, y: NaN, px: NaN, py: NaN };
   const nodes = new Float64Array(2 * 48 * 2).fill(NaN);
@@ -200,6 +203,7 @@ export function mountPlankton(): () => void {
     cancelAnimationFrame(frame);
     frame = 0; last = 0; drawn = false;
     life.clear();
+    away?.clear();
     nodes.fill(NaN);
     canvas.width = canvas.height = 1;
     sized = false;
@@ -262,7 +266,7 @@ export function mountPlankton(): () => void {
         const flukes = n > 42, s = n / 47;
         const radius = length * (flukes ? 0.13 : halfWidthAt(s) + 0.035);
         // An animal this size moves a great deal of water at a speed that looks slow
-        life.stir(x, y + seaLattice(), radius, (dx / dt) * 3.2, (dy * 3.2 + scrolled) / dt, now, dt, presence * (flukes ? 1 : 0.2 + 0.22 * s), flukes ? 0 : 0.62, flukes ? 1.5 : 1, 0.6);
+        (w === 1 && away && guests.size ? away : life).stir(x, y + seaLattice(), radius, (dx / dt) * 3.2, (dy * 3.2 + scrolled) / dt, now, dt, presence * (flukes ? 1 : 0.2 + 0.22 * s), flukes ? 0 : 0.62, flukes ? 1.5 : 1, 0.6);
       }
     });
   };
@@ -301,15 +305,18 @@ export function mountPlankton(): () => void {
       if (Math.random() < dt * 7) life.spark(Math.random() * innerWidth, at + Math.random() * innerHeight, now, 0.42);
     } else { nodes.fill(NaN); hand.px = NaN; }
 
-    if (!life.count && !drawn && !guests.size) return;
+    if (!life.count && !away?.count && !drawn && !guests.size) return;
     size();
     const top = at, copy = seaFilm.active ? [] : readingZones.read();
-    drawn = life.count > 0 || guests.size > 0;
-    life.each(now, (x, y) => openWater(copy, x, y - top, COPY_REACH), (x, y, light, kind, age) => {
+    drawn = life.count > 0 || guests.size > 0 || !!away?.count;
+    const clear = (x: number, y: number) => openWater(copy, x, y - top, COPY_REACH);
+    const put = (x: number, y: number, light: number, kind: number, age: number) => {
       const sy = y - top, alpha = light * strength;
       if (alpha < 0.015 || sy < -TILE || sy > innerHeight + TILE) return;
       lights.add(Math.round(x * dpr), Math.round(sy * dpr), Math.min(1, alpha), Math.floor(kind * LIVES.length), age < 0.35 ? 0 : age < 1.3 ? 1 : 2);
-    });
+    };
+    life.each(now, clear, put);
+    if (away?.count) away.each(now, clear, (x, y, light, kind, age) => put(x, y, light * AWAY_LIGHT, kind, age));
     if (guests.size) drawGuests(now, top);
     lights.draw(dpr);
   };

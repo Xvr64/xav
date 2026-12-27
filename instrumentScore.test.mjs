@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOTTOM, LEAD, MAX_LIGHTS, OPENING, OPEN_ENOUGH, RUNGS, STEP, STEPS, TURN, createScheduler, flashAt, pitchOf,
-  rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt, turnOfStroke, voiceOf, waterFor, waveAt
+  BEHIND_COPY, TAP_ENOUGH, glowIn, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt, turnOfStroke,
+  voiceOf, waterFor, waveAt, waveSpeed
 } from './instrumentScore.ts';
 import { articulate, skinFrames } from './whale3dPose.ts';
 import { openWater } from './whaleEye.ts';
@@ -16,10 +17,9 @@ const COPY = {
   320: [[20, 55, 128, 38], [20, 135, 117, 17], [20, 164, 259, 20], [20, 191, 205, 20], [20, 217, 149, 20], [20, 248, 245, 20], [20, 274, 221, 20], [20, 300, 107, 20], [20, 365, 141, 17], [20, 394, 225, 20], [20, 421, 137, 20], [20, 485, 133, 17], [20, 515, 197, 20], [20, 545, 225, 20], [20, 571, 275, 20], [20, 602, 273, 20], [20, 638, 54, 19]]
 };
 const SCREENS = [[1440, 900], [390, 844], [320, 740], [768, 1024]];
-const page = (w) => {
-  const lines = COPY[w].map(([left, top, width, height]) => ({ left, top, width, height }));
-  return (x, y) => openWater(lines, x, y, 44);
-};
+const lines = (w) => COPY[w].map(([left, top, width, height]) => ({ left, top, width, height }));
+const page = (w) => (x, y) => openWater(lines(w), x, y, 44);
+const away = (w, x, y) => Math.min(...lines(w).map((l) => Math.hypot(Math.max(l.left - x, 0, x - l.left - l.width), Math.max(l.top - y, 0, y - l.top - l.height))));
 
 test('one turn is a bar of sixteenths at 84 to the minute', () => {
   near(TURN, 2.857, 1e-3);
@@ -47,8 +47,9 @@ test('distance from the flukes is the step, and the wave is on a step\'s arc exa
       assert.equal(stepAt(water, water.x - r, water.y), step);
     }
     assert.equal(stepAt(water, water.x, water.y), 0);
-    // The whole water is crossed in one turn: no corner is out of reach
-    for (const [x, y] of [[0, 0], [w, 0], [0, h], [w, h]]) assert.ok(Math.hypot(x - water.x, y - water.y) <= waveAt(water, 1) + 1e-6);
+    // The whole water is crossed in little more than a turn, and past the last step it is the next turn's first
+    for (const [x, y] of [[0, 0], [w, 0], [0, h], [w, h]]) assert.ok(Math.hypot(x - water.x, y - water.y) <= waveAt(water, 1.13));
+    assert.equal(stepAt(water, water.x - water.near - water.pace * STEPS, water.y), 0);
   }
 });
 
@@ -77,11 +78,13 @@ test('a dropped light rests on the nearest beat, in open water, and never on cop
     let rested = 0, all = 0;
     for (let x = 4; x < w; x += 17) for (let y = 4; y < h; y += 13) {
       const at = settle(water, open, x, y);
-      if (open(x, y) < OPEN_ENOUGH) { assert.equal(at, null); continue; }
+      if (away(w, x, y) >= 10) assert.ok(at, `${w}: ten pixels from the copy is water (${x}, ${y})`);
+      if (open(x, y) < TAP_ENOUGH) { assert.equal(at, null); continue; }
       all++;
-      assert.ok(at.step >= 0 && at.step < STEPS && open(at.x, at.y) >= OPEN_ENOUGH);
+      assert.ok(at.step >= 0 && at.step < STEPS && open(at.x, at.y) >= TAP_ENOUGH);
       assert.ok(Math.hypot(at.x - x, at.y - y) <= Math.max(water.near, water.pace * 1.2) + 1, 'it stays by the finger');
-      if (Math.abs(Math.hypot(at.x - water.x, at.y - water.y) - (water.near + water.pace * at.step)) < 1e-6) rested++;
+      const arcs = (Math.hypot(at.x - water.x, at.y - water.y) - water.near) / water.pace;
+      if (Math.abs(arcs - Math.round(arcs)) < 1e-6) { assert.equal(at.step, (Math.round(arcs) + STEPS) % STEPS); rested++; }
     }
     assert.ok(rested / all > 0.75, `${w}: ${rested}/${all}`);
   }
@@ -106,6 +109,28 @@ test('the opening pattern is the storyboard\'s, and finds its places on every sc
   }
   for (let s = -1; s < STEPS + 1; s++) assert.ok(rungForStep(s) >= 0 && rungForStep(s) < RUNGS);
   assert.ok(OPENING.length < MAX_LIGHTS);
+});
+
+test('the wave is as strong on the last step as on the first, and stays faint behind the copy', () => {
+  for (const [w, h] of SCREENS) {
+    const water = waterFor(w, h, Math.max(...COPY[w].map((r) => r[1] + r[3]))), all = plankters(water, 12345, lines(w)), speed = waveSpeed(water);
+    let most = 0;
+    for (let u = 0.03; u <= 1; u += 1 / 64) {
+      let bright = 0, lit = 0;
+      for (const n of [u, u + 1]) for (const p of all) {
+        const light = p.light * glowIn((waveAt(water, n) - p.d) / speed, p.fade);
+        if (light > 0.03) lit++;
+        if (light >= 0.55) bright++;
+      }
+      // (320 px leaves a margin of forty beside the copy: half as many is all there is room for)
+      assert.ok(bright >= (w === 320 ? 16 : 24), `${w}: ${bright} at ${(u * STEPS).toFixed(1)}`);
+      most = Math.max(most, lit);
+    }
+    // Room for every light flaring besides (GUEST_LIGHTS, plankton.ts)
+    assert.ok(most < 700, `${w}: ${most}`);
+    for (const p of all) if (away(w, p.x, p.y) < 4) assert.ok(p.light <= BEHIND_COPY);
+    for (const p of all) if (away(w, p.x, p.y) > 10) assert.ok(p.light >= 0.6);
+  }
 });
 
 test('a light flares as the wave reaches it, once a turn, without a jump, and is dark in between', () => {
