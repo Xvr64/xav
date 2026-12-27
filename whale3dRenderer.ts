@@ -233,7 +233,8 @@ in vec3 vViewTan;
 in vec3 vRestPos;
 in vec3 vRestN;
 #ifdef LENS_TONE
-out vec4 gTone;
+layout(location = 0) out vec4 gTone;
+layout(location = 1) out vec4 gEye;
 #else
 layout(location = 0) out vec4 gInk;
 layout(location = 1) out vec4 gMask;
@@ -375,6 +376,9 @@ void main() {
   }
   vec2 lidDir = vec2(0.0);
   float lidLine = 0.0;
+#ifdef LENS_TONE
+  gEye = vec4(0.0);
+#endif
   if (uEye.w > 0.0) {
     // The eye, modelled in the skin's own frame: it bends, turns and breathes with the head
     vec2 e = vec2(vRestPos.z / float(${SPINE_NODES - 1}) - uEyeAt.x, vRestPos.y - uEyeAt.y) / uEyeAt.z * 1.32;
@@ -418,6 +422,10 @@ void main() {
     skin *= mix(1.0 - 0.75 * exp(-sq(out1 / 0.22)), 1.0, uInvert);
     ink = mix(ink, mix(skin, mix(day, ball, uInvert), inside), here);
     eye = iris * inside * here * (1.0 - glint);
+#ifdef LENS_TONE
+    // The iris, the opening it lies in, its one small light, the pupil
+    gEye = vec4(iris, 1.0, smoothstep(0.08, 0.055, length(g - vec2(-0.2, 0.2))), smoothstep(uPupil + 0.02, uPupil - 0.02, across)) * inside * here;
+#endif
     // The rims of the lids are drawn as lines, along their own curve
     lidLine = here * (1.0 - inside) * exp(-sq((out1 - 0.05) / 0.045)) * smoothstep(0.28, 0.0, past);
     float f = -du > -dl ? -du : dl;

@@ -8,38 +8,47 @@
  * (SKIN_GLSL) on the same frame.
  *
  * The picture has one channel per thing, so one small target holds them all:
- *   r the body's tone, g the wire, b the spine and its nodes, a the body's coverage.
+ *   r the body's tone, g the wire, b the spine and its nodes, a the body's coverage;
+ * and a second one of the eye: r its iris, g the opening of the lids, b its one light, a its pupil.
  */
 import { SPINE_NODES, buildWhaleGeometry } from './whale3dAnatomy.ts';
 
-/** The lofts of the whale's mesh in their order there: rings of `around` vertices, then its apices. */
+/**
+ * The lofts of the whale's mesh in their order there: rings of `around` vertices, then its apices.
+ * `steps`: every nth ring and every nth meridian that is drawn, for an animal larger and larger on screen.
+ */
 export const LOFTS = [
-  { rings: 116, around: 56, apices: 2, ring: 4, meridian: 4 },
-  { rings: 10, around: 10, apices: 1, ring: 4, meridian: 5 },
-  { rings: 30, around: 14, apices: 1, ring: 4, meridian: 7 },
-  { rings: 30, around: 14, apices: 1, ring: 4, meridian: 7 },
-  { rings: 49, around: 12, apices: 2, ring: 4, meridian: 3 }
+  { rings: 116, around: 56, apices: 2, steps: [[4, 4], [2, 2], [1, 1]] },
+  { rings: 10, around: 10, apices: 1, steps: [[4, 5], [2, 5], [1, 5]] },
+  { rings: 30, around: 14, apices: 1, steps: [[4, 7], [2, 7], [1, 7]] },
+  { rings: 30, around: 14, apices: 1, steps: [[4, 7], [2, 7], [1, 7]] },
+  { rings: 49, around: 12, apices: 2, steps: [[4, 3], [2, 3], [1, 3]] }
 ] as const;
+/** The length on screen (CSS px) from which each finer wire is drawn: on the torso its lines are then some 12 to 24 px apart. */
+export const WIRE_FROM = [0, 700, 1000] as const;
 
 /**
- * The wire: pairs of vertices of the whale's own mesh, every nth ring and every nth meridian of each
- * loft, all of them edges of its triangles. Drawn whole the mesh is a grey mist at this size, so the
- * first `far` indices are the lines of a small animal and the rest are those between them, for one
- * large enough on screen to hold them.
+ * The wire: pairs of vertices of the whale's own mesh, all of them edges of its triangles. Drawn
+ * whole the mesh is a grey mist on a small animal, so the lines are sorted: the first `upto[k]`
+ * indices are those of the kth step, and each step only adds the lines between the last one's.
  */
-export function meshLines(): { index: Uint32Array; far: number } {
-  const coarse: number[] = [], fine: number[] = [];
-  let base = 0;
-  for (const { rings, around, apices, ring, meridian } of LOFTS) {
-    const half = ring / 2, between = meridian % 2 ? meridian : meridian / 2;
-    for (let i = 0; i < rings; i += half)
-      for (let j = 0; j < around; j++) (i % ring ? fine : coarse).push(base + i * around + j, base + i * around + ((j + 1) % around));
-    for (let j = 0; j < around; j += between)
-      for (let i = 0; i < rings - 1; i++) (j % meridian ? fine : coarse).push(base + i * around + j, base + (i + 1) * around + j);
-    base += rings * around + apices;
+export function meshLines(): { index: Uint32Array; upto: number[] } {
+  const index: number[] = [], upto: number[] = [];
+  for (let k = 0; k < WIRE_FROM.length; k++) {
+    let base = 0;
+    for (const { rings, around, apices, steps } of LOFTS) {
+      const [ring, meridian] = steps[k], [ring0, meridian0] = k ? steps[k - 1] : [Infinity, Infinity];
+      const had = (n: number, step: number) => step < Infinity && n % step === 0;
+      for (let i = 0; i < rings; i += ring)
+        if (!had(i, ring0)) for (let j = 0; j < around; j++) index.push(base + i * around + j, base + i * around + ((j + 1) % around));
+      for (let j = 0; j < around; j += meridian)
+        if (!had(j, meridian0)) for (let i = 0; i < rings - 1; i++) index.push(base + i * around + j, base + (i + 1) * around + j);
+      base += rings * around + apices;
+    }
+    if (base !== buildWhaleGeometry().vertexCount) throw Error('the whale has other lofts than its wire');
+    upto.push(index.length);
   }
-  if (base !== buildWhaleGeometry().vertexCount) throw Error('the whale has other lofts than its wire');
-  return { index: new Uint32Array([...coarse, ...fine]), far: coarse.length };
+  return { index: new Uint32Array(index), upto };
 }
 
 /**
@@ -76,8 +85,9 @@ void main() {
 export const WIRE_FRAGMENT = /* glsl */ `
 precision highp float;
 in float vFront;
-out vec4 outPicture;
-void main() { outPicture = vec4(0.0, mix(0.26, 1.0, smoothstep(-0.25, 0.3, vFront)), 0.0, 0.0); }
+layout(location = 0) out vec4 outPicture;
+layout(location = 1) out vec4 outEye;
+void main() { outEye = vec4(0.0); outPicture = vec4(0.0, mix(0.26, 1.0, smoothstep(-0.25, 0.3, vFront)), 0.0, 0.0); }
 `;
 
 export const spineVertex = (skin: string) => /* glsl */ `
@@ -105,8 +115,10 @@ void main() {
 export const SPINE_FRAGMENT = /* glsl */ `
 precision highp float;
 in vec3 vDot;
-out vec4 outPicture;
+layout(location = 0) out vec4 outPicture;
+layout(location = 1) out vec4 outEye;
 void main() {
+  outEye = vec4(0.0);
   // The nodes are round
   float ink = vDot.z > 0.0 ? clamp(vDot.z - length(vDot.xy) + 0.35, 0.0, 1.0) : 0.8;
   outPicture = vec4(0.0, 0.0, ink, 0.0);
@@ -120,32 +132,36 @@ export const LENS_COPY = 16;
  * The composite's own words for the lens, read before main. `glyph` gives an atlas index.
  *
  * From the rim inward every character cell crosses over by itself, on a ragged edge that keeps to
- * the glyph grid: denser glyphs, then the cell filled, then the pixels of the body, and at the heart
- * the wire. Nothing fades into anything else and nothing is magnified, so the outline that enters
- * the lens as glyphs leaves it in the same place as skin.
+ * the glyph grid: denser glyphs, then the cell filled, then the pixels of the body. The wire is
+ * whole at the heart and runs on over the skin, thinning out before the rim, so there is no second
+ * edge inside the first. Nothing is magnified: the outline that enters the lens as glyphs leaves it
+ * in the same place as skin.
  */
 export const lensComposite = (glyph: (ch: string) => number) => ({
   head: /* glsl */ `
 uniform sampler2D uPicture;
-uniform sampler2D uEyes;          // the G-buffer's mask: its iris
+uniform sampler2D uEyes;          // the picture's second one: the eye
 uniform vec4 uLens;               // centre (from the top left) and radius, device px; the wire's share of it
 uniform vec2 uPictureAt;          // the picture's lower left corner on the canvas, device px
-uniform vec2 uCanvasSize;
 uniform float uPx;                // device px in a CSS px
 uniform vec4 uCopy[${LENS_COPY}]; // left, top, right, bottom of the lines near the lens, device px
 uniform int uCopies;
+uniform int uLines;               // the first of them are the chapter's own; the rest is the fixed furniture
 const vec3 DEEP = vec3(20.0, 34.0, 84.0) / 255.0;
-const vec3 PALE = vec3(150.0, 196.0, 224.0) / 255.0;
+// The palest the skin gets, at the heart and at the rim: always below the wire and the spine
+const vec3 PALE = vec3(92.0, 130.0, 170.0) / 255.0;
+const vec3 RIM = vec3(70.0, 104.0, 146.0) / 255.0;
 const vec3 WIRE = vec3(154.0, 188.0, 212.0) / 255.0;
 const vec3 BONE = vec3(244.0, 248.0, 252.0) / 255.0;
+const vec3 PUPIL = vec3(10.0, 16.0, 40.0) / 255.0;
 // Behind a line of copy the body keeps its modelling in the lowest part of its range, so that
 // nothing there is lighter than (49, 70, 115): 4.5:1 for the page's dimmest ink
-const float QUIET = 0.22;
+const float QUIET = 0.38;
 float cellHash(vec2 p, float k) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + k) * 43758.5453); }
 // The palest skin is kept for what the light really catches; the belly is a tone below it
-vec3 skinTone(float tone, float share) {
+vec3 skinTone(float tone, float share, float out1) {
   float t = clamp((tone - 0.08) / 0.92, 0.0, 1.0);
-  return mix(DEEP, PALE, t * mix(0.62, 1.0, t) * share);
+  return mix(DEEP, mix(PALE, RIM, smoothstep(0.45, 0.95, out1)), t * mix(0.62, 1.0, t) * share);
 }
 // ... wire, spine, iris and glyphs together
 const float QUIETEST = 0.046;
@@ -166,7 +182,7 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
   float copy = 0.0;
   for (int i = 0; i < uCopies; i++) {
     vec2 out2 = max(max(uCopy[i].xy - fc, fc - uCopy[i].zw), 0.0);
-    copy = max(copy, 1.0 - smoothstep(1.0, 12.0, length(out2) / uPx));
+    copy = max(copy, 1.0 - smoothstep(1.0, i < uLines ? 12.0 : 41.0, length(out2) / uPx));
   }
   ivec2 at = ivec2(floor(gl_FragCoord.xy - uPictureAt));
   vec4 p = texelFetch(uPicture, at, 0);
@@ -196,20 +212,24 @@ bool lensPixel(vec2 fc, ivec2 cell, vec4 c, float gi, out vec4 o) {
     share *= mix(0.45, 1.0, smoothstep(0.2, 1.0, ring));
   }
 
-  vec3 col = skinTone(tone, share);
-  float a = p.a;
-  float heart = 0.6 * uLens.w;
-  bool wire = d < heart;
-  if (wire) a *= mix(0.25, 0.94, copy);
-  o = vec4(col * a, a);
-  // The iris keeps its amber, over the skin and through the wire
-  float iris = smoothstep(0.3, 0.7, textureLod(uEyes, vec2(fc.x, uCanvasH - fc.y) / uCanvasSize, 0.0).g) * p.a * (wire ? 0.7 : 0.92);
-  if (iris > 0.02) o = mix(o, vec4(mix(vec3(0.34, 0.17, 0.05), vec3(1.0, 0.78, 0.42), smoothstep(0.35, 1.05, tone)) * mix(1.0, 0.36, copy), 1.0), iris);
-  if (wire) {
-    float w = p.g * mix(0.62, 0.24, copy);
-    o = o * (1.0 - w) + vec4(WIRE * w, w);
-    float s = p.b * mix(1.0, 0.24, copy);
-    o = o * (1.0 - s) + vec4(BONE * s, s);
+  float away = distance(fc, uLens.xy) / radius;
+  float open = max(uLens.w, 1e-3);
+  float wire = uLens.w * (1.0 - smoothstep(0.55 * open, 0.85 * open, away));
+  // Under the wire the skin turns to glass by the same measure
+  float a = p.a * mix(1.0, mix(0.55, 0.94, copy), wire);
+  o = vec4(skinTone(tone, share, away) * a, a);
+  vec4 e = texelFetch(uEyes, at, 0);
+  float w = p.g * wire * mix(0.74, 0.24, copy) * (1.0 - e.g);
+  o = o * (1.0 - w) + vec4(WIRE * w, w);
+  float s = p.b * wire * mix(1.0, 0.24, copy) * (1.0 - e.g);
+  o = o * (1.0 - s) + vec4(BONE * s, s);
+  if (e.g > 0.0) {
+    // The eye is whole, in front of the wire: the ball in the shade of its lids, amber round a dark
+    // pupil, one light on it
+    vec4 part = clamp(e / e.g, 0.0, 1.0);
+    vec3 eye = mix(DEEP * 0.8, mix(vec3(0.34, 0.19, 0.08), vec3(0.84, 0.58, 0.28), smoothstep(0.2, 1.15, tone)), part.r);
+    eye = mix(mix(eye, PUPIL, part.a), BONE, part.b) * mix(1.0, 0.36, copy);
+    o = mix(o, vec4(eye, 1.0), e.g);
   }
   o = hush(o, copy);
   return true;

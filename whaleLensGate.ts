@@ -53,15 +53,17 @@ export function spineAt(body: Body, node: number): { x: number; y: number } {
 }
 
 /**
- * The longest stretch of the spine that can be looked at: on screen by `inside` px, and with `clear`
- * above 0 also away from any line of copy (whole at that distance, openWater).
+ * The longest stretch of the spine that can be looked at: on screen by `inside` px, within `water`
+ * where the page keeps some for it, and with `clear` above 0 also away from any line of copy (whole
+ * at that distance, openWater).
  */
-export function clearRun(body: Body, copy: readonly Box[], width: number, height: number, inside: number, clear: number): [number, number] | null {
+export function clearRun(body: Body, copy: readonly Box[], width: number, height: number, inside: number, clear: number, water: Box | null = null): [number, number] | null {
   let best: [number, number] | null = null, from = -1;
   // Not the very tips, where there is no animal to look into
   for (let n = 3; n <= SPINE - 5; n++) {
     const x = body[n * 3], y = body[n * 3 + 1];
-    const on = x >= inside && x <= width - inside && y >= inside && y <= height - inside;
+    const on = x >= inside && x <= width - inside && y >= inside && y <= height - inside &&
+      (!water || (x >= water.left && x <= water.left + water.width && y >= water.top && y <= water.top + water.height));
     if (on && (!clear || openWater(copy, x, y, clear) > 0.25)) {
       if (from < 0) from = n;
       if (!best || n - from > best[1] - best[0]) best = [from, n];
@@ -69,6 +71,29 @@ export function clearRun(body: Body, copy: readonly Box[], width: number, height
   }
   return best && best[1] > best[0] ? best : null;
 }
+
+// ---- On a phone: the whale comes up into the open water -------------------------------------------
+
+/** The least water worth coming up into (CSS px). */
+const ROOM = { width: 200, height: 130 };
+/**
+ * The open water beside a short list on a phone: right of its words, from just above it down to the
+ * title that follows. Null when the page has none here (a phone on its side, a list as wide as the screen).
+ */
+export function waterBeside(list: Box, words: readonly Box[], below: number, width: number, height: number): Box | null {
+  if (height <= width || !(below > list.top)) return null;
+  let left = list.left;
+  for (const w of words) if (w.top + w.height > list.top && w.top < list.top + list.height) left = Math.max(left, w.left + w.width);
+  const box = { left: left + 14, top: list.top - 20, width: width - left - 14, height: below - list.top + 20 };
+  return box.width >= ROOM.width && box.height >= ROOM.height ? box : null;
+}
+/** Seconds to swim there: longer the further it must turn (radians), never faster than it can. */
+export const liftTime = (turn: number): number => 2.8 + 3.2 * clamp(turn / Math.PI, 0, 1);
+const LOWER = 1.2;
+/** How far it has come (0 … 1), a frame of `dt` seconds on; back down it goes quicker. */
+export const stepLift = (at: number, dt: number, want: boolean, turn: number): number => clamp(at + (want ? dt / liftTime(turn) : -dt / LOWER), 0, 1);
+/** Off slowly and in slowly, in speed and in acceleration. */
+export const swim = (t: number): number => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 // ---- The lens itself ----------------------------------------------------------------------------
 
