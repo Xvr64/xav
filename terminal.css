@@ -853,10 +853,16 @@ body {
 .contact-foot .contact-elsewhere { grid-column: c / end; }
 .contact-elsewhere li + li { margin-top: var(--space-xs); }
 .contact-elsewhere .contact-sign { margin-top: var(--space-l); }
-/* The way back up shares the last line with the signature, on line b */
+/* The way back up shares the last line with the signature, on line b (its 44px target is centred on
+   the words, so it hangs 12px below them) */
 @media (min-width: 768px) {
   .contact-foot > * { grid-row: 1; }
-  .contact-foot .contact-surface { grid-column: b / span 6; align-self: end; justify-self: start; }
+  .contact-foot .contact-surface { grid-column: b / span 6; align-self: end; justify-self: start; margin-bottom: -12px; }
+}
+/* On a phone too, at its other end, so the last screen is no taller for it (narrower than this,
+   the two do not fit side by side and it takes a line of its own) */
+@media (min-width: 360px) and (max-width: 767px) {
+  .contact-foot .contact-surface { position: absolute; right: 0; bottom: 0; margin-bottom: -12px; }
 }
 /* Touch targets of at least 44px: an inline link's vertical padding widens what a finger can hit
    without moving a single line (inline padding never enters the line box) */

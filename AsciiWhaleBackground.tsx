@@ -70,8 +70,10 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       const inkMix = isFocus ? 0 : inkMixFromAbyss(short ? abyssNow(seaY() + viewH * 0.15) : abyss);
       const inkEndpoint = (inkMix === 0 && lastInkMix !== 0) || (inkMix === 1 && lastInkMix !== 1);
       const changed = Math.abs(inkMix - lastInkMix) > 0.015 || inkEndpoint;
-      // A film has no copy on screen: the page takes its ink once, when the film gives the water back
-      if (!seaFilm.active && (changed || abyssPaletteScoped())) {
+      // A film has no copy on screen, and writes the ink itself at its cut: whatever was last written
+      // here no longer holds, and the page takes its ink afresh when the film gives the water back
+      if (seaFilm.active) lastInkMix = -1;
+      else if (changed || abyssPaletteScoped()) {
         // While the Globe's stage is the whole screen the palette is written on the stage alone
         // (abyssPalette.ts); the root takes it the moment the stage lets go
         const scoped = !isFocus && globeStageFillsScreen(window.scrollY, {
