@@ -853,6 +853,8 @@ body {
 .contact-foot .contact-elsewhere { grid-column: c / end; }
 .contact-elsewhere li + li { margin-top: var(--space-xs); }
 .contact-elsewhere .contact-sign { margin-top: var(--space-l); }
+/* The way back up shares the last line with the signature, on line b */
+.contact-foot .contact-surface { grid-column: b / span 6; grid-row: 1; align-self: end; justify-self: start; }
 /* Touch targets of at least 44px: an inline link's vertical padding widens what a finger can hit
    without moving a single line (inline padding never enters the line box) */
 .terminal-portfolio #contact .contact-address { padding-block: 5px; }
@@ -894,6 +896,20 @@ body {
   text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
   transition: text-decoration-color 160ms ease, color 160ms ease;
 }
+/* A moment's control: its words may change, its place never does. The hidden one appears under the
+   keyboard's focus, over the page rather than in it, so no chapter's height depends on it */
+.moment-control { white-space: nowrap; }
+.moment-control--hidden:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.moment-control--hidden:focus-visible { position: absolute; }
+.interest-sound:not(:has(button)) { display: none; }
+.interest-sound > * { grid-column: c / end; justify-self: start; }
 .text-control--bare:hover {
   border-color: transparent;
   text-decoration-color: currentColor;

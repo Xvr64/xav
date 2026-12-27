@@ -3,8 +3,9 @@ import { AmbientWhaleLayer } from './AmbientWhaleLayer';
 import { setPlanktonDepth } from './plankton';
 import { setSoundDepth } from './decodeAudio';
 import { waterShade } from './terminalMotion';
+import { seaFilm, seaY } from './seaFilm';
 import { applyAbyssPalette, applyAbyssWash, abyssPaletteScoped, globeScrollGeometry, inkMixFromAbyss, releaseAbyssPalette } from './abyssPalette';
-import { migrationRunway, whalePassage } from './oceanDirection';
+import { migrationRunway, onWhalePassageRefresh, whalePassage } from './oceanDirection';
 import { globeStageFillsScreen } from './oceanWorld';
 import { migrationAt } from './migrationScene';
 import {
@@ -56,7 +57,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     let lastWashAbyss = -1;
     let waterRaf = 0;
     let unmeasuredFrames = 0;
-    const abyssNow = (y = window.scrollY) =>
+    const abyssNow = (y = seaY()) =>
       isFocus ? 0 : 1 - waterShade(y, globeScrollGeometry.start, globeScrollGeometry.travel, viewH) / 255;
     const updateWater = () => {
       waterRaf = 0;
@@ -66,10 +67,11 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       // Reduced motion darkens the water within a single screen, so the Globe's caption, low in the
       // stage, is in the dark well before the middle of the screen is: the ink looks that far ahead
       const short = globeScrollGeometry.travel < viewH * 1.5;
-      const inkMix = isFocus ? 0 : inkMixFromAbyss(short ? abyssNow(window.scrollY + viewH * 0.15) : abyss);
+      const inkMix = isFocus ? 0 : inkMixFromAbyss(short ? abyssNow(seaY() + viewH * 0.15) : abyss);
       const inkEndpoint = (inkMix === 0 && lastInkMix !== 0) || (inkMix === 1 && lastInkMix !== 1);
       const changed = Math.abs(inkMix - lastInkMix) > 0.015 || inkEndpoint;
-      if (changed || abyssPaletteScoped()) {
+      // A film has no copy on screen: the page takes its ink once, when the film gives the water back
+      if (!seaFilm.active && (changed || abyssPaletteScoped())) {
         // While the Globe's stage is the whole screen the palette is written on the stage alone
         // (abyssPalette.ts); the root takes it the moment the stage lets go
         const scoped = !isFocus && globeStageFillsScreen(window.scrollY, {
@@ -88,7 +90,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
         applyAbyssWash(abyss);
         setPlanktonDepth(abyss);
       }
-      const rawDepth = Math.max(0, Math.min(1, window.scrollY / docScrollable));
+      const rawDepth = Math.max(0, Math.min(1, seaY() / docScrollable));
       setSoundDepth(Math.max(abyss, rawDepth * 0.4));
       // A ray out of sight comes back where it would be; one that is due sets out the moment the
       // visitor has descended far enough
@@ -304,6 +306,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     }
     window.addEventListener('resize', handleResize);
     window.addEventListener('scroll', scheduleWater, { passive: true });
+    const stopFilm = onWhalePassageRefresh(scheduleWater);
     document.addEventListener('visibilitychange', onVisibility);
     motionQuery.addEventListener('change', onMotion);
     scheduleWater();
@@ -312,6 +315,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       layoutObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('scroll', scheduleWater);
+      stopFilm();
       document.removeEventListener('visibilitychange', onVisibility);
       motionQuery.removeEventListener('change', onMotion);
       cancelAnimationFrame(waterRaf);

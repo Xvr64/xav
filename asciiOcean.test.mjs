@@ -18,6 +18,7 @@ const compiled = ts.transpileModule(source.replace('(import.meta as any)', '({en
 function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects = {}) {
   let painted = false, lost = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
   const linked = [], offsets = [];
+  const sea = { active: false, y: 0, lattice: 0, surface: null };
   const whales = { presence: 1, spines: [new Float32Array(96), new Float32Array(96)] };
   let backingW = 300, backingH = 150;
   const frames = new Map(), observers = [], listeners = new Map();
@@ -62,6 +63,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     './journeyHandoff': { tickHandoff: () => false },
     './oceanWorld': { ...oceanWorld, applyWaterColor() {} },
     './oceanDirection': { ambientWhalesLive: whales },
+    './seaFilm': { seaFilm: sea, seaY: () => sea.active ? sea.y : win.scrollY, seaLattice: () => sea.active ? sea.lattice : win.scrollY },
     './oceanExperiments': { oceanEffects: { inertia: false, flow: false, wake: false, sea: false, ...effects } },
     './waterInertia': waterInertia, './seaState': seaState, './oceanWake': oceanWake
   };
@@ -79,7 +81,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
   const handle = exports.createAsciiOcean(canvas);
   t.after(() => handle.destroy());
   return {
-    canvas, win, doc, emit, observers, linked, offsets, whales,
+    canvas, win, doc, emit, observers, linked, offsets, whales, sea,
     set lost(v) { lost = v; if (v) painted = false; },
     get painted() { return painted; }, get clears() { return clears; },
     get allocations() { return allocations; }, get draws() { return draws; },
@@ -264,4 +266,18 @@ test('a context that is gone before its event arrives hides the canvas from the 
   b.tick(40);
   assert.equal(b.draws, drawn);
   assert.equal(b.canvas.style.visibility, 'hidden');
+});
+
+test('a film gives the water its own depth and its own lattice; the scroll gets both back', t => {
+  const b = ocean(t, 1440, 900, 1);
+  b.tick(); b.tick();
+  assert.equal(b.offsets.at(-1), 500 * 1, 'at rest the glyphs stand where the page is');
+  b.sea.active = true; b.sea.y = 200; b.sea.lattice = 340;
+  const before = b.draws;
+  b.tick(40); b.tick(40);
+  assert.ok(b.draws > before, 'the ocean draws the film although nothing scrolled');
+  assert.equal(b.offsets.at(-1), 340);
+  b.sea.active = false;
+  b.tick(40); b.tick(40);
+  assert.equal(b.offsets.at(-1), 500);
 });

@@ -1,9 +1,19 @@
 // Minimal CDP driver: launches a private headless Chrome and exposes helpers.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROMES = {
+  win32: ['C:/Program Files/Google/Chrome/Application/chrome.exe'],
+  darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+  linux: ['/usr/bin/google-chrome', '/usr/bin/chromium', '/opt/pw-browsers/chromium']
+}[process.platform] ?? [];
+const CHROME = process.env.CHROME_PATH || CHROMES.find((path) => existsSync(path)) || CHROMES[0];
+// Linux runs are containers without a GPU (software GL: frame pacing there is not evidence), often as root
+export const SOFTWARE_GL = process.platform === 'linux';
+const GL = process.platform === 'win32' ? ['--use-angle=d3d11']
+  : SOFTWARE_GL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
+const SANDBOX = SOFTWARE_GL && process.getuid?.() === 0 ? ['--no-sandbox'] : [];
 export const SCRATCH = resolve('node_modules/.cache/fable-continuation');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -12,7 +22,7 @@ export async function launch({ port = 9333, width = 1440, height = 900, profile 
   // Unique continuation profiles: preserve existing browser artifacts.
   mkdirSync(dir, { recursive: true });
   const proc = spawn(CHROME, [
-    '--headless=new', '--use-angle=d3d11', '--enable-gpu', `--remote-debugging-port=${port}`,
+    '--headless=new', ...GL, ...SANDBOX, '--enable-gpu', `--remote-debugging-port=${port}`,
     `--user-data-dir=${dir}`, `--window-size=${width},${height}`, '--hide-scrollbars',
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...args, 'about:blank'

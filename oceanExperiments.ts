@@ -27,32 +27,39 @@ export const OCEAN_EFFECTS: readonly OceanEffect[] = ['inertia', 'flow', 'wake',
 // ?ocean=wake isolates the whale disturbance; ?ocean=-wake keeps only gentle inertia.
 export const OCEAN_EFFECT_DEFAULTS: OceanEffects = { inertia: true, flow: false, wake: true, sea: false, plankton: true };
 
-const isEffect = (name: string): name is OceanEffect => (OCEAN_EFFECTS as readonly string[]).includes(name);
-
-export function parseOceanEffects(search: string, defaults: OceanEffects = OCEAN_EFFECT_DEFAULTS): OceanEffects {
-  const effects = { ...defaults };
-  const value = new URLSearchParams(search).get('ocean');
-  if (value === null) return effects;
-  const known = (token: string) => ['all', 'none', 'original', 'off'].includes(token.replace(/^[-+]/, '')) || isEffect(token.replace(/^[-+]/, ''));
+/**
+ * The switch grammar both `?ocean=` and `?moments=` (moments.ts) read: a plain list is exactly what
+ * is on, `-name` / `+name` adjust the defaults, `all` and `none` (or `off`, `original`) are everything.
+ */
+export function parseSwitches<T extends string>(search: string, key: string, names: readonly T[], defaults: Record<T, boolean>): Record<T, boolean> {
+  const on = { ...defaults };
+  // A bare `+` in an address is a space to URLSearchParams; here it is the sign it was typed as
+  const value = new URLSearchParams(search.replace(/\+/g, '%2B')).get(key);
+  if (value === null) return on;
+  const isName = (name: string): name is T => (names as readonly string[]).includes(name);
+  const known = (token: string) => ['all', 'none', 'original', 'off'].includes(token.replace(/^[-+]/, '')) || isName(token.replace(/^[-+]/, ''));
   const tokens = value.split(',').map((token) => token.trim().toLowerCase()).filter(known);
-  if (tokens.length === 0) return effects;
+  if (tokens.length === 0) return on;
   // A plain list names exactly what is on; signed entries adjust the defaults instead
-  const relative = tokens.length > 0 && tokens.every((token) => token.startsWith('-') || token.startsWith('+'));
-  if (!relative) for (const effect of OCEAN_EFFECTS) effects[effect] = false;
+  const relative = tokens.every((token) => token.startsWith('-') || token.startsWith('+'));
+  if (!relative) for (const name of names) on[name] = false;
   for (const token of tokens) {
     if (token === 'all') {
-      for (const effect of OCEAN_EFFECTS) effects[effect] = true;
+      for (const name of names) on[name] = true;
       continue;
     }
     if (token === 'none' || token === 'original' || token === 'off') {
-      for (const effect of OCEAN_EFFECTS) effects[effect] = false;
+      for (const name of names) on[name] = false;
       continue;
     }
     const off = token.startsWith('-');
     const name = token.replace(/^[-+]/, '');
-    if (isEffect(name)) effects[name] = !off;
+    if (isName(name)) on[name] = !off;
   }
-  return effects;
+  return on;
 }
+
+export const parseOceanEffects = (search: string, defaults: OceanEffects = OCEAN_EFFECT_DEFAULTS): OceanEffects =>
+  parseSwitches(search, 'ocean', OCEAN_EFFECTS, defaults);
 
 export const oceanEffects: OceanEffects = parseOceanEffects(typeof window === 'undefined' ? '' : window.location.search);

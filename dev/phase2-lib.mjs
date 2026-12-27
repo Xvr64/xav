@@ -59,15 +59,24 @@ export async function browser({ variant = 'after', width = 1440, height = 900, t
   await sleep(2500);
   return c;
 }
+/** A capture can be dropped by a busy software compositor and never answer: ask again, then fail. */
+async function capture(c, params) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await Promise.race([c.send('Page.captureScreenshot', params), sleep(12000)]);
+    if (r) return r;
+    console.log('capture did not answer, asking again');
+  }
+  throw Error('Page.captureScreenshot never answered');
+}
 export async function png(c, name, opts = {}) {
-  const r = await c.send('Page.captureScreenshot', { format: 'png', ...opts });
+  const r = await capture(c, { format: 'png', ...opts });
   const file = resolve(out, name + '.png');
   mkdirSync(resolve(file, '..'), { recursive: true });
   writeFileSync(file, Buffer.from(r.data, 'base64'));
   return file;
 }
 export async function jpg(c, name, quality = 84) {
-  const r = await c.send('Page.captureScreenshot', { format: 'jpeg', quality });
+  const r = await capture(c, { format: 'jpeg', quality });
   const file = resolve(out, name + '.jpg');
   mkdirSync(resolve(file, '..'), { recursive: true });
   writeFileSync(file, Buffer.from(r.data, 'base64'));

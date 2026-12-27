@@ -15,6 +15,7 @@ import {
   type OceanGeometry
 } from './oceanWorld';
 import { ambientWhalesLive, onWhalePassageRefresh, whalePassage, whaleSpinesStage } from './oceanDirection';
+import { seaFilm, seaLattice, seaY } from './seaFilm';
 import { oceanEffects, type OceanEffects } from './oceanExperiments';
 import { newWaterInertia, resetWaterInertia, stepWaterInertia, waterSettling } from './waterInertia';
 import { SEA_MAX_EDGES, SEA_MAX_STATES, layoutSea, packSea, type SeaSection } from './seaState';
@@ -1036,7 +1037,8 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
   };
 
   /** `scroll` is the page; `lattice` is where the ocean's glyph lattice is (the page, plus the water's own momentum). */
-  const draw = (scroll: number, lattice = scroll) => {
+  /** `scroll` is the water's depth, `lattice` where its glyphs stand, `leadPx` how far they run ahead of the page. */
+  const draw = (scroll: number, lattice = scroll, leadPx = lattice - scroll) => {
     if (!gl || !glReady || !cells || !screen || !atlas) return;
     // The context can be gone a moment before its event arrives
     if (gl.isContextLost()) { conceal(true); return; }
@@ -1071,7 +1073,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     gl.uniform1f(cu.uStillness, !reduce && !creation.active ? (whalePassage?.stillness ?? 0) : 0);
     // The ramp's own length: the living ocean's atlas also holds the strokes
     gl.uniform1f(cu.uCount, [...CHARACTERS].length);
-    if (living()) gl.uniform1f(cu.uLead, (lattice - scroll) * view.ratio);
+    if (living()) gl.uniform1f(cu.uLead, leadPx * view.ratio);
     if (fx.flow) {
       const lines = view.width < 768 ? FLOW_SHOW.narrow : FLOW_SHOW.wide;
       gl.uniform4f(cu.uFlow, lines.length, lines.lanes, lines.speed, FLOW_SHOW.quiet);
@@ -1168,29 +1170,31 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     // The arrival's handoff: the destination emerges only once its first frame can really be drawn,
     // and every frame while it does
     const handingOff = tickHandoff(now, !!opening && creation.active && creation.ready && opening.canDraw(creation.time), creation.active);
-    const scroll = window.scrollY;
+    // Where the water is: the page's scroll, or a film's own depth (seaFilm.ts)
+    const scroll = seaY();
+    const filming = seaFilm.active;
     // The water's own momentum: only the lattice the ocean draws on, never the page
     const lastLead = lead;
-    if (fx.inertia && !reduce && !creation.active) lead = stepWaterInertia(inertia, scroll, dt, geometry.viewHeight) * (1 - 0.88 * stillness);
+    if (fx.inertia && !reduce && !creation.active && !filming) lead = stepWaterInertia(inertia, scroll, dt, geometry.viewHeight) * (1 - 0.88 * stillness);
     else {
       if (waterSettling(inertia) || inertia.scroll !== null) resetWaterInertia(inertia);
       lead = 0;
     }
     const surgeLead = depthSurge * 116;
-    const moved = scroll !== lastScroll || creationMoved || handingOff || lead !== lastLead || depthSurge !== 0;
+    const moved = filming || scroll !== lastScroll || creationMoved || handingOff || lead !== lastLead || depthSurge !== 0;
     // Scrolling redraws on every frame so the water moves with the page; at rest the
     // currents only need 30 fps
     if (moved || (!reduce && now - lastDraw >= 1000 / IDLE_FPS - 2)) {
       measure();
-      applyWaterColor(depthAtScroll(scroll, geometry), depthAtDocument(scroll + 0.8 * geometry.viewHeight, geometry), globeStageFillsScreen(scroll, geometry));
+      applyWaterColor(depthAtScroll(scroll, geometry), depthAtDocument(scroll + 0.8 * geometry.viewHeight, geometry), filming || globeStageFillsScreen(scroll, geometry));
       if (!qaPaused) {
         if (DEV && stats.firstDrawMs < 0 && gl && glReady) {
           // Development only: a driver may leave part of a shader's compile to its first draw
           const started = performance.now();
-          draw(scroll, scroll + lead + surgeLead);
+          draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead);
           gl.finish();
           stats.firstDrawMs = performance.now() - started;
-        } else draw(scroll, scroll + lead + surgeLead);
+        } else draw(scroll, (filming ? seaLattice() : scroll) + lead + surgeLead, lead + surgeLead);
       }
       lastDraw = now;
       lastScroll = scroll;

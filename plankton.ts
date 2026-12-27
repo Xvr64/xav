@@ -18,6 +18,7 @@ import { oceanEffects } from './oceanExperiments';
 import { CAPACITY, createPlankton, planktonStrength } from './planktonLife';
 import { halfWidthAt } from './whale3dAnatomy';
 import { openWater } from './whaleEye';
+import { seaFilm, seaLattice } from './seaFilm';
 
 /** How far from a line of copy the light is whole again (CSS px). */
 const COPY_REACH = 44;
@@ -160,7 +161,7 @@ export function mountPlankton(): () => void {
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const life = createPlankton(capacity);
-  let dpr = 1, strength = 0, frame = 0, last = 0, lastScroll = scrollY, drawn = false, sized = false;
+  let dpr = 1, strength = 0, frame = 0, last = 0, lastScroll = seaLattice(), drawn = false, sized = false;
   const hand = { x: NaN, y: NaN, px: NaN, py: NaN };
   const nodes = new Float64Array(2 * 48 * 2).fill(NaN);
 
@@ -194,7 +195,7 @@ export function mountPlankton(): () => void {
         const flukes = n > 42, s = n / 47;
         const radius = length * (flukes ? 0.13 : halfWidthAt(s) + 0.035);
         // An animal this size moves a great deal of water at a speed that looks slow
-        life.stir(x, y + scrollY, radius, (dx / dt) * 3.2, (dy * 3.2 + scrolled) / dt, now, dt, presence * (flukes ? 1 : 0.2 + 0.22 * s), flukes ? 0 : 0.62, flukes ? 1.5 : 1, 0.6);
+        life.stir(x, y + seaLattice(), radius, (dx / dt) * 3.2, (dy * 3.2 + scrolled) / dt, now, dt, presence * (flukes ? 1 : 0.2 + 0.22 * s), flukes ? 0 : 0.62, flukes ? 1.5 : 1, 0.6);
       }
     });
   };
@@ -207,7 +208,7 @@ export function mountPlankton(): () => void {
       const moved = Math.hypot(dx, dy) > Math.hypot(dx, dy + scrolled) ? dy : dy + scrolled;
       const steps = Math.min(14, 1 + Math.floor(Math.hypot(dx, dy) / 16));
       for (let i = 1; i <= steps; i++) {
-        life.stir(hand.px + (dx * i) / steps, hand.py + (dy * i) / steps + scrollY, 46, dx / dt, moved / dt, now, dt, 1.9, 0, 1.5);
+        life.stir(hand.px + (dx * i) / steps, hand.py + (dy * i) / steps + seaLattice(), 46, dx / dt, moved / dt, now, dt, 1.9, 0, 1.5);
       }
     }
     hand.px = x; hand.py = y;
@@ -221,15 +222,16 @@ export function mountPlankton(): () => void {
     // Sixty frames a second carry this light as well as a hundred and twenty
     if (last && now - last < 0.0125) return;
     const dt = last ? Math.min(0.05, now - last) : 0;
-    const scrolled = scrollY - lastScroll;
-    lastScroll = scrollY;
+    const at = seaLattice();
+    const scrolled = at - lastScroll;
+    lastScroll = at;
     last = now;
     // An anchor jump is not a swim, and the film and the arrivals have the water to themselves
-    if (dt > 0 && Math.abs(scrolled) < innerHeight * 0.5 && !creation.active && !arrival.open) {
+    if (dt > 0 && Math.abs(scrolled) < innerHeight * 0.5 && !creation.active && !arrival.open && !seaFilm.active) {
       whales(now, dt, scrolled);
       touch(now, dt, scrolled);
       // Now and then one lights by itself: the water is alive before anything moves
-      if (Math.random() < dt * 7) life.spark(Math.random() * innerWidth, scrollY + Math.random() * innerHeight, now, 0.42);
+      if (Math.random() < dt * 7) life.spark(Math.random() * innerWidth, at + Math.random() * innerHeight, now, 0.42);
     } else { nodes.fill(NaN); hand.px = NaN; }
 
     if (!life.count && !drawn) return;
@@ -239,7 +241,7 @@ export function mountPlankton(): () => void {
       canvas.width = Math.round(innerWidth * dpr);
       canvas.height = Math.round(innerHeight * dpr);
     }
-    const top = scrollY, copy = readingZones.read();
+    const top = at, copy = seaFilm.active ? [] : readingZones.read();
     drawn = life.count > 0;
     life.each(now, (x, y) => openWater(copy, x, y - top, COPY_REACH), (x, y, light, kind, age) => {
       const sy = y - top, alpha = light * strength;

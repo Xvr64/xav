@@ -36,6 +36,8 @@ import {
 } from './OceanEntry';
 import { magneticCV } from './magneticCVState';
 import { mountMagneticCV } from './magneticCV';
+import { mountMoments } from './momentHost';
+import { MomentControl } from './MomentControl';
 import './magneticCV.css';
 import { GLOBAL_PORTFOLIO_CSS } from './portfolioStyles';
 
@@ -160,6 +162,7 @@ export default function App() {
   useEditorialScroll();
   useEffect(() => mountLanternCursor(), []);
   useEffect(() => mountPlankton(), []);
+  useEffect(() => mountMoments(), []);
 
   const [cvModalOpen, setCvModalOpen] = useState<boolean>(false);
   const [consoleOpen, setConsoleOpen] = useState<boolean>(false);
@@ -439,6 +442,7 @@ export default function App() {
                 </RevealBlock>
               ))}
             </div>
+            <MomentControl moment="skin" text="look under the skin" hidden />
           </section>
 
           {magneticCV ? <><Education /><Skills /></> : <><Skills /><Education /></>}
@@ -496,6 +500,9 @@ export default function App() {
                   </ul>
                 </RevealBlock>
               ))}
+            </div>
+            <div className="interest-sound ed-grid">
+              <MomentControl moment="instrument" text="hear it" />
             </div>
           </section>
 
@@ -562,6 +569,7 @@ export default function App() {
                   <AsciiText text={`© ${new Date().getFullYear()} ${toTitleCase(CV_DATA.name)}`} />
                 </p>
               </div>
+              <MomentControl moment="breach" text="return to the surface" className="contact-surface" fallback={() => navigateToSection('home')} />
             </footer>
           </section>
         </div>
