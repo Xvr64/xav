@@ -143,6 +143,8 @@ const SURFACE_UNIFORMS = `
 uniform vec4 uSurface;
 // Swell and bulge (px), shafts (0..1), and whether there is a surface at all
 uniform vec4 uSurfaceLook;
+// The water driven up on either side of a body that falls in, and how far out from it (px)
+uniform vec2 uHeave;
 uniform float uSurfaceTime;
 // The surface's first character in the atlas, and how much of the water's texture speed has washed out
 uniform float uSurfaceGlyph;
@@ -154,7 +156,9 @@ float under(vec2 p) {
   float unit = uCellPx.y / 14.0;
   float away = (p.x - uSurface.z) / unit;
   float line = uSurface.x + uSurfaceLook.x * (0.62 * sin(p.x / unit * 0.0102 + t * 1.1) + 0.28 * sin(p.x / unit * 0.0231 - t * 1.7) + 0.1 * sin(p.x / unit * 0.061 + t * 2.6));
-  line -= uSurfaceLook.y * exp(-away * away / 23000.0);
+  float q = away * unit / uHeave.y;
+  q *= q;
+  line -= uSurfaceLook.y * exp(-away * away / 23000.0) + uHeave.x * q * exp(1.0 - q);
   float d = p.y - line;
   if (uSurface.y > 0.0) {
     // Snell's window: a flat ellipse whose lower rim becomes the waterline as the camera comes up
@@ -715,9 +719,10 @@ const FLOW_SHOW = {
 /**
  * How the water itself looks while a film plays (breach.ts): how much of its texture is lost to the
  * speed it runs past at, how much of the open-water passage's bed of characters it carries,
- * and the seconds its surface has lived.
+ * the seconds its surface has lived, and the water driven up on either side of a falling body (px,
+ * `reach` px out from it).
  */
-export const seaLook = { blur: 0, bed: 0, clock: 0 };
+export const seaLook = { blur: 0, bed: 0, clock: 0, heave: 0, reach: 1 };
 
 export interface AsciiOcean {
   destroy: () => void;
@@ -1216,6 +1221,7 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
       gl.uniform4f(su.uSurface, surface.line * px, surface.window * px, surface.x * px, surface.y * px);
       gl.uniform4f(su.uSurfaceLook, surface.swell * px, surface.bulge * px, surface.shafts, 1);
       gl.uniform1f(su.uSurfaceTime, seaLook.clock);
+      gl.uniform2f(su.uHeave, seaLook.heave * px, seaLook.reach * px);
       gl.uniform1f(su.uSurfaceGlyph, [...ramp()].length);
     } else gl.uniform4f(su.uSurfaceLook, 0, 0, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

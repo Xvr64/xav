@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blendAt, blurAt, bodyOnScreen, depthAt, durationOf, edgeAt, FILM_GLYPHS, filmTime, IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt,
+  blendAt, handOver, HANDOVER, heldAfter, blurAt, bodyOnScreen, depthAt, durationOf, edgeAt, FILM_GLYPHS, filmTime, IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt,
   MARK, marksAt, MAX_MARKS, newMarks, pageAt, shedFrom, stillnessAt, SURFACE_AT, surfaceAt, surfaceLine, thrown, throughX, whaleLook, whalesAt
 } from './breachScene.ts';
 import { articulate } from './whale3dPose.ts';
@@ -108,6 +108,40 @@ test('it ends where the cover holds its whale', () => {
   }
 });
 
+test('the crown stands round the body: half behind it, half before it, and never on its eye', () => {
+  for (const v of VIEWS.slice(0, 2)) {
+    const shed = shedFrom(v), marks = newMarks(), wide = v.width > 800, water = (x, t) => edgeAt(x, t, v);
+    for (const t of [IMPACT_AT + 0.13, IMPACT_AT + 0.24, IMPACT_AT + 0.45]) {
+      marksAt(t, v, shed, marks);
+      const body = bodyOnScreen(whalesAt(t, 40, v, null).whales[0], v, new Float32Array(48 * 3)), n = 13, u = 0.724;
+      const eye = [0, 1].map((k) => body[n * 3 + k] + (body[n * 3 + 3 + k] - body[n * 3 + k]) * u);
+      let above = 0, top = Infinity;
+      for (let i = 0; i < marks.count; i++) {
+        const [x, y] = marks.data.subarray(i * MARK, i * MARK + 2);
+        if (marks.data[i * MARK + 5] === -1) assert.ok(i >= marks.behind && Math.hypot(x - eye[0], y - eye[1]) >= 40);
+        if (y < water(x, t)) { above++; top = Math.min(top, y); }
+      }
+      assert.ok(marks.behind > 100 && marks.count - marks.behind > 100, `${marks.behind} behind of ${marks.count}`);
+      assert.ok(above > (wide ? 300 : 120), `${v.width} at ${t}: ${above} above the water`);
+      assert.ok(surfaceLine(t, v) - top > (wide ? 170 : 110), `${v.width} at ${t}: ${surfaceLine(t, v) - top} px high`);
+    }
+  }
+});
+
+test('the live whale is taken up where the film leaves its own', () => {
+  const v = VIEWS[0], film = whalesAt(LENGTH, 40, v, null).whales[0];
+  const live = () => ({ position: [0.5, 0.2, -0.3], quaternion: [0, 0.6, 0, 0.8], scale: 1, articulation: articulate({ distance: 1 }) });
+  const a = live(); handOver(a, film, 1, v);
+  a.position.forEach((p, i) => assert.ok(Math.abs(p - film.position[i]) < 1e-9));
+  const b = live(); handOver(b, film, 0, v);
+  b.position.forEach((p, i) => assert.ok(Math.abs(p - live().position[i]) < 1e-9));
+  assert.equal(heldAfter(0), 1); assert.equal(heldAfter(HANDOVER), 0);
+  // The film's own whale has come to rest before the landing
+  const eye = (t) => bodyOnScreen(whalesAt(t, 40, v, null).whales[0], v, new Float32Array(48 * 3)).slice(39, 41);
+  const [p, q] = [eye(LENGTH - 0.1), eye(LENGTH + 1.5)];
+  assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 60);
+});
+
 test('the characters stay finite, within their budget, and end with the film', () => {
   for (const v of VIEWS) {
     const shed = shedFrom(v), marks = newMarks();
@@ -125,10 +159,11 @@ test('the characters stay finite, within their budget, and end with the film', (
 });
 
 test('the crown goes up fast and comes down slowly', () => {
-  const peak = 0.27;
-  assert.ok(Math.abs(thrown(peak, 1) - 1) < 1e-9);
-  assert.ok(thrown(peak + 0.2, 1) > thrown(peak - 0.2, 1));
-  assert.ok(thrown(1.5, 1) < 0);
+  assert.equal(thrown(0), 0);
+  assert.ok(Math.abs(thrown(0.24) - 1) < 1e-9);
+  assert.ok(thrown(0.13) > 0.7, 'most of its height an eighth of a second after the body strikes');
+  assert.ok(thrown(0.24 + 0.2) > thrown(0.24 - 0.2));
+  assert.ok(thrown(1.5) < 0);
 });
 
 test("the water's edge is found on the shape the shader draws", () => {

@@ -17,8 +17,8 @@ import { applyAbyssPalette, globeScrollGeometry } from './abyssPalette';
 import { seaLook } from './asciiOcean';
 import { createFilmGuard, createSurfaceGate, GUARD, type FilmGuard } from './breachGate';
 import {
-  bedAt, blurAt, depthAt, durationOf, filmTime, FILM_GLYPHS, HANG_EYE, hash, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, edgeAt, throughX, MARK, marksAt, MAX_MARKS,
-  newMarks, pageAt, shedFrom, stillnessAt, surfaceAt, TITLE_AT, whaleLook, whalesAt, blendAt, type Shed, type StartPose, type View
+  bedAt, blurAt, CELL, depthAt, durationOf, filmTime, FILM_GLYPHS, HANG_EYE, hash, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, edgeAt, throughX, MARK, marksAt, MAX_MARKS,
+  FREED_AT, handOver, HANDOVER, heaveAt, heldAfter, newMarks, pageAt, shedFrom, stillnessAt, surfaceAt, TITLE_AT, whaleLook, whalesAt, blendAt, type Shed, type StartPose, type View
 } from './breachScene';
 import { ENCRYPTED_CHARSET } from './encryptedMotion';
 import { chapter, gestureClaims, type GestureEvent } from './magneticCVState';
@@ -47,6 +47,8 @@ export function arrive(host: { changed(): void }): MomentScene {
   let film: Film | null = null;
   let guard: FilmGuard | null = null;
   let fingerDown = false;
+  /** A film that has ended on the cover and is handing its whales to the live swim. */
+  let tail: Film | null = null, letting = 0;
   /** When a gesture's event last got through: on a busy page that is later than the event itself says. */
   let heard = 0;
   let gone = false;
@@ -110,6 +112,8 @@ export function arrive(host: { changed(): void }): MomentScene {
   const launch = (held = false): Film | null => {
     if (film || gone) return film;
     letGo();
+    clearTimeout(letting);
+    tail = null;
     guard = createFilmGuard(performance.now());
     film = createFilm(live, held, ended);
     addEventListener('pointerdown', onPointer, true);
@@ -120,6 +124,18 @@ export function arrive(host: { changed(): void }): MomentScene {
   /** The film has given the page back; the gesture that launched or ended it may not have. */
   function ended(root: RootScrollHold, atOnce: boolean) {
     const slack = 1.5 * (film?.stall ?? 0);
+    // The page is the visitor's at once; the whale is let go of over the next seconds (heldAfter)
+    if (film?.landed && !atOnce && !gone) {
+      tail = film;
+      const wait = () => {
+        // Never for long: a canvas that no longer draws would never let go
+        if (!tail?.letGo && performance.now() < latest) { letting = window.setTimeout(wait, 100); return; }
+        tail = null;
+        host.changed();
+      };
+      const latest = performance.now() + 4000 * HANDOVER;
+      wait();
+    }
     film = null;
     hold = root;
     gate.rest(performance.now());
@@ -127,7 +143,7 @@ export function arrive(host: { changed(): void }): MomentScene {
     const since = performance.now();
     const wait = () => {
       const now = performance.now();
-      if ((!fingerDown && guard?.quiet(now, slack) && now - heard >= GUARD.quiet + slack) || now - since > DRAIN_MAX) letGo(); else drain = window.setTimeout(wait, 50);
+      if ((!fingerDown && guard?.quiet(now, slack) && now - heard >= GUARD.quiet + slack) || now - since > DRAIN_MAX) letGo(); else drain = window.setTimeout(wait, 25);
     };
     wait();
   }
@@ -149,6 +165,8 @@ export function arrive(host: { changed(): void }): MomentScene {
     step(frame) {
       if (film) { film.engrave(frame); crew.overlay = film.drawing; return; }
       crew.overlay = false;
+      crew.fullRate = !!tail;
+      if (tail) { tail.engrave(frame); return; }
       live = {
         whales: frame.whales.map((w) => ({ position: [...w.position], quaternion: [...w.quaternion], scale: w.scale, articulation: w.articulation }) as StartPose),
         style: { ...frame.ascii.style, ink: [...frame.ascii.style.ink], inkFar: [...frame.ascii.style.inkFar] }
@@ -177,12 +195,14 @@ export function arrive(host: { changed(): void }): MomentScene {
       if (motion.matches) { toCover(home); return; }
       launch();
     },
-    holding: () => !!film || !!guard,
+    holding: () => !!film || !!guard || !!tail,
     leave() {
       if (gone) return;
       gone = true;
       film?.settle();
       letGo();
+      clearTimeout(letting);
+      tail = null;
       unregister();
       whaleCrew.delete(crew);
       gestureClaims.delete(claim);
@@ -229,6 +249,10 @@ interface Film {
   readonly stall: number;
   engrave(frame: WhaleFrame): void;
   readonly drawing: boolean;
+  /** It ended on the cover. */
+  readonly landed: boolean;
+  /** And its whales are the live swim's again. */
+  readonly letGo: boolean;
 }
 
 function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, held: boolean, ended: (root: RootScrollHold, atOnce: boolean) => void): Film {
@@ -243,7 +267,7 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const page = createPage(), marks = createMarks(shedFrom(view));
   let t = 0, jumped = false, over = false, raf = 0;
-  let began = performance.now(), ticked = began, stall = 0;
+  let began = performance.now(), ticked = began, stall = 0, ending = 0, after = 0;
   let out: { from: number; to: number; at: number } | null = null;
 
   const show = (next: number) => {
@@ -257,7 +281,10 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
     seaLook.blur = blurAt(t, view, from);
     seaLook.bed = bedAt(t);
     seaLook.clock = livedAt(t);
-    whalePassage.active = true;
+    [seaLook.heave, seaLook.reach] = heaveAt(t, view);
+    // Under the surface again the live swim takes the whales back: the cover can call one up beside its
+    // title while the film still draws its own (engrave)
+    whalePassage.active = t < FREED_AT;
     whalePassage.mode = 'magnetic';
     whalePassage.reduced = false;
     // Any place in the middle of the passage: only "under way" is read from it
@@ -298,6 +325,7 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
     if (over) return;
     if (navigate && landsOn(t) === 'cover' && !jumped) jump();
     over = true;
+    ending = performance.now();
     cancelAnimationFrame(raf);
     removeEventListener('resize', onResize);
     removeEventListener('pagehide', settle);
@@ -308,7 +336,7 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
     page.restore();
     marks.dispose();
     releaseSea();
-    seaLook.blur = seaLook.bed = 0;
+    seaLook.blur = seaLook.bed = seaLook.heave = 0;
     whalePassage.active = false;
     whalePassage.progress = whalePassage.blend = whalePassage.stillness = 0;
     notifyWhalePassage();
@@ -337,8 +365,25 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
       out = { from: t, to: landsOn(t) === 'contact' ? 0 : LENGTH, at: performance.now() };
     },
     get stall() { return stall; },
+    get landed() { return over && jumped; },
+    get letGo() { return after >= HANDOVER; },
     get drawing() { return !over && marks.count > 0; },
     engrave(frame) {
+      if (over) {
+        // On the clock of the eye's own approach, which slows with a slow page (whaleEye.ts): what
+        // counts is not how long it has been but how near the live whale has come
+        const now = performance.now();
+        after += Math.min(0.1, (now - ending) / 1000);
+        ending = now;
+      }
+      if (t >= FREED_AT) {
+        const film = whalesAt(t + after, frame.seconds, view, null).whales, held = heldAfter(after);
+        frame.whales.forEach((w, i) => {
+          handOver(w as StartPose, film[i], held, view);
+          w.visible = true;
+          frame.ascii.setWhale(i, w);
+        });
+      }
       if (over) return;
       const { ascii } = frame, style = ascii.style;
       // From the look the whales had to the film's own, and on into the cover's
@@ -352,8 +397,8 @@ function createFilm(live: { whales: StartPose[]; style: AsciiStyle } | null, hel
       });
       ascii.clearDepthBaseline();
       // What is still in the water is seen through it
-      const line = edgeAt(throughX(t, view), t, view), under = ramp(3.2, 3.45, t) * (1 - ramp(4.5, 4.75, t));
-      if (under > 0) ascii.setVeil([{ left: 0, top: line, width: view.width, height: view.height - line }], 0.55 * under);
+      const line = edgeAt(throughX(t, view), t, view), under = ramp(3.2, 3.45, t) * (1 - ramp(4.95, 5.25, t));
+      if (under > 0) ascii.setVeil([{ left: 0, top: line, width: view.width, height: view.height - line }], mix(0.55, 0.61, ramp(4.35, 4.55, t)) * under);
       const eye = ascii.bodies.whales[0].material.uniforms.uEyeAt.value as THREE.Vector4, wide = whaleLook.eye(t);
       eye.z = mix(eye.z, HANG_EYE, wide);
       ascii.setIrisGain(whaleLook.iris(t));
@@ -405,7 +450,7 @@ function createPage() {
       if (t < TITLE_AT) { fade(stage, 0); return; }
       if (!typed) {
         typed = true;
-        for (const el of type) { const r = el.getBoundingClientRect(); letters.push({ x: r.left + r.width / 2, y: r.top + r.height * 0.56, size: Math.min(26, r.height * 0.24) }); }
+        for (const el of type) { const r = el.getBoundingClientRect(); letters.push({ x: r.left + r.width / 2, y: r.top + r.height * 0.56, size: CELL }); }
       }
       type.forEach((el, i) => fade(el, pageAt.letter(t, i, type.length)));
       fade(cue, pageAt.cue(t));
@@ -430,19 +475,17 @@ function createPage() {
 
 // ---- The characters the film adds ------------------------------------------------------------------
 
-/** One draw of points on the whales' canvas, in the renderer's own characters. */
+/** Points on the whales' canvas, in the renderer's own characters: one draw behind the animals, one before them. */
 function createMarks(shed: Shed) {
   const marks = newMarks(), tiles = Float32Array.from([...FILM_GLYPHS], (c) => glyphIndex(c));
   const place = new THREE.BufferAttribute(new Float32Array(MAX_MARKS * 3), 3), look = new THREE.BufferAttribute(new Float32Array(MAX_MARKS * 3), 3);
   place.setUsage(THREE.DynamicDrawUsage);
   look.setUsage(THREE.DynamicDrawUsage);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', place);
-  geometry.setAttribute('look', look);
+  const part = () => new THREE.BufferGeometry().setAttribute('position', place).setAttribute('look', look);
   const material = new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uView: { value: new THREE.Vector2(1, 1) }, uRatio: { value: 1 }, uAtlas: { value: null }, uCols: { value: 8 }, uTile: { value: new THREE.Vector2(6, 10) }, uInk: { value: new THREE.Vector3() }, uPale: { value: new THREE.Vector3() } },
+    uniforms: { uView: { value: new THREE.Vector2(1, 1) }, uRatio: { value: 1 }, uAtlas: { value: null }, uCols: { value: 8 }, uTile: { value: new THREE.Vector2(6, 10) }, uInk: { value: new THREE.Vector3() }, uPale: { value: new THREE.Vector3() }, uDark: { value: new THREE.Vector3() }, uBody: { value: null }, uHide: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec3 look;
       uniform vec2 uView;
@@ -459,7 +502,10 @@ function createMarks(shed: Shed) {
       uniform sampler2D uAtlas;
       uniform float uCols;
       uniform vec2 uTile;
-      uniform vec3 uInk, uPale;
+      uniform vec3 uInk, uPale, uDark;
+      uniform sampler2D uBody;
+      uniform vec2 uView;
+      uniform float uRatio, uHide;
       varying vec3 vLook;
       void main() {
         // The tile stands in the middle of the square point, as tall as it is
@@ -468,13 +514,17 @@ function createMarks(shed: Shed) {
         vec2 sheet = vec2(textureSize(uAtlas, 0));
         vec2 at = (vec2(mod(vLook.y, uCols), floor(vLook.y / uCols)) + clamp(p, 0.02, 0.98)) * uTile;
         float a = min(1.0, texture2D(uAtlas, at / sheet).a * 1.25) * vLook.x;
+        // The animal is only its characters, so what stands behind it has to be kept from showing through
+        if (uHide > 0.5) a *= 1.0 - smoothstep(0.2, 0.6, texture2D(uBody, gl_FragCoord.xy / (uView * uRatio)).a);
         if (a < 0.01) discard;
-        gl_FragColor = vec4(mix(uInk, uPale, vLook.z) * a, a);
+        gl_FragColor = vec4((vLook.z < 0.0 ? mix(uInk, uDark, -vLook.z) : mix(uInk, uPale, vLook.z)) * a, a);
       }`
   });
-  const mesh = new THREE.Points(geometry, material);
-  mesh.frustumCulled = false;
-  let on: THREE.Scene | null = null;
+  const veiled = material.clone();
+  veiled.uniforms.uHide.value = 1;
+  const behind = new THREE.Points(part(), veiled), before = new THREE.Points(part(), material);
+  behind.frustumCulled = before.frustumCulled = false;
+  let on = false;
   return {
     get count() { return marks.count; },
     draw(t: number, view: View, frame: WhaleFrame, letters: readonly Letter[]) {
@@ -492,24 +542,28 @@ function createMarks(shed: Shed) {
         P[j] = d[k]; P[j + 1] = d[k + 1]; P[j + 2] = d[k + 2];
         L[j] = d[k + 3]; L[j + 1] = tiles[d[k + 4]]; L[j + 2] = d[k + 5];
       }
-      geometry.setDrawRange(0, marks.count);
+      behind.geometry.setDrawRange(0, marks.behind);
+      before.geometry.setDrawRange(marks.behind, marks.count - marks.behind);
+      behind.visible = marks.behind > 0;
+      before.visible = marks.count > marks.behind;
       place.needsUpdate = look.needsUpdate = true;
-      const u = material.uniforms;
-      u.uView.value.set(view.width, view.height);
-      u.uRatio.value = (glyphs.tileH || 10) / ascii.style.cellH;
-      u.uAtlas.value = glyphs.texture;
-      u.uCols.value = glyphs.cols;
-      u.uTile.value.set(glyphs.tileW, glyphs.tileH);
-      u.uInk.value.set(mix(46, 160, ink) / 255, mix(121, 194, ink) / 255, mix(192, 218, ink) / 255);
-      u.uPale.value.set(mix(240, 196, ink) / 255, mix(249, 222, ink) / 255, mix(253, 238, ink) / 255);
-      // The climb is behind the animal, the broken water in front of it
-      const want = t < 3 ? ascii.underlay : ascii.overlay;
-      if (on !== want) { on?.remove(mesh); want.add(mesh); on = want; }
+      for (const { uniforms: u } of [veiled, material]) {
+        u.uView.value.set(view.width, view.height);
+        u.uRatio.value = (glyphs.tileH || 10) / ascii.style.cellH;
+        u.uAtlas.value = glyphs.texture;
+        u.uCols.value = glyphs.cols;
+        u.uTile.value.set(glyphs.tileW, glyphs.tileH);
+        u.uInk.value.set(mix(46, 160, ink) / 255, mix(121, 194, ink) / 255, mix(192, 218, ink) / 255);
+        u.uPale.value.set(mix(240, 196, ink) / 255, mix(249, 222, ink) / 255, mix(253, 238, ink) / 255);
+        u.uDark.value.set(24 / 255, 60 / 255, 89 / 255);
+        u.uBody.value = ascii.bodies.mask;
+      }
+      if (!on) { ascii.underlay.add(behind); ascii.overlay.add(before); on = true; }
     },
     dispose() {
-      on?.remove(mesh);
       marks.count = 0;
-      geometry.dispose();
+      for (const part of [behind, before]) { part.removeFromParent(); part.geometry.dispose(); }
+      veiled.dispose();
       material.dispose();
     }
   };

@@ -86,7 +86,7 @@ export const GUARD = {
   /** What another stream must travel to be meant (px). */
   meant: 40,
   /** The page is the visitor's again once the last event is this old (ms). */
-  quiet: 200
+  quiet: 180
 } as const;
 
 export interface FilmGuard {

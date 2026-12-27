@@ -11,14 +11,14 @@
  *   2.7  the window of the sky, seen from below, and the whale dark against it
  *   3.1  the surface
  *   3.5  THE HANG: two thirds of the animal out of the water, almost still, in empty air
- *   4.3  it tips over; at 4.62 it is back in the water, and the water goes up
+ *   4.3  it tips over; at 4.53 its flank strikes the water, and the water goes up
  *   4.8  the camera sinks with it, and what comes clear of the splash is the cover
  *
  * One camera, one water: where the surface stands and how far the glyph lattice has moved are the
  * same number (WATERLINE), so nothing in the water ever slides against its own surface.
  */
 import { ambientCamera } from './ambientWhaleScene.ts';
-import { FLIPPER_PIVOT_R, FLIPPER_ROOT_S, halfWidthAt, monotoneCurve, type V3 } from './whale3dAnatomy.ts';
+import { EYE_S, FLIPPER_PIVOT_R, FLIPPER_ROOT_S, halfWidthAt, monotoneCurve, type V3 } from './whale3dAnatomy.ts';
 import { articulate, blendArticulation, orientWhale, qRotate, qSlerp, scull, skinFrames, vNorm, type Articulation, type Quat, type SkinnedFrames } from './whale3dPose.ts';
 import { eyePortrait } from './whaleEye.ts';
 import type { PassageSample, PassageWhalePose } from './whalePassageScene.ts';
@@ -54,6 +54,8 @@ export const hash = (i: number, salt: number): number => {
 
 /** The film's own seconds; a phone plays the same film a little faster. */
 export const LENGTH = 6.1;
+/** The film's own whale is still on screen for this long after it, letting go (heldAfter). */
+export const HANDOVER = 2.8;
 export const isNarrow = (v: View) => v.width < 851;
 export const durationOf = (v: View) => (isNarrow(v) ? 5.3 : LENGTH);
 /** The film's second at `elapsed` seconds of the visitor's. */
@@ -63,7 +65,9 @@ export const filmTime = (elapsed: number, v: View) => clamp(elapsed, 0, duration
 export const SURFACE_AT = 3.1;
 /** The page itself moves to the cover here, unseen: the one heavy frame falls where nothing moves. */
 export const JUMP_AT = 3.75;
-export const IMPACT_AT = 4.62;
+export const IMPACT_AT = 4.53;
+/** From here the near whale stands where the cover holds it, and only breathes: nothing in it moves at the landing. */
+const HELD = 5.85;
 /** The cover's words begin to come in. */
 export const TITLE_AT = 5.3;
 export const landsOn = (t: number): 'contact' | 'cover' => (t < SURFACE_AT ? 'contact' : 'cover');
@@ -120,20 +124,29 @@ export function surfaceAt(t: number, v: View): SeaSurface | null {
   const s = SURFACE, narrow = isNarrow(v);
   s.line = surfaceLine(t, v);
   s.window = t < 3.45 ? windowHalf(t) * (narrow ? 1.5 : 1) * v.width : 0;
-  s.x = (narrow ? 0.55 : 0.635) * v.width;
+  s.x = t < 4.4 ? (narrow ? 0.55 : 0.635) * v.width : throughX(IMPACT_AT, v);
   s.y = mix(0.24, -0.1, smooth(2.85, 3.3, t)) * v.height;
   s.swell = (narrow ? 9 : 14) * smooth(2.9, 3.3, t);
-  // The water heaves up round the body as it comes, sags as it hangs, and is driven down where it falls
-  s.bulge = v.height * (0.1 * smooth(2.95, 3.25, t) * (1 - smooth(3.35, 3.75, t)) + 0.022 * smooth(3.5, 3.8, t) * (1 - smooth(4.3, 4.6, t)) - 0.05 * smooth(IMPACT_AT - 0.05, IMPACT_AT + 0.12, t) * (1 - smooth(IMPACT_AT + 0.2, IMPACT_AT + 0.6, t)));
+  // The water heaves up round the body as it comes, sags as it hangs, and is thrown up where it falls
+  s.bulge = v.height * (0.1 * smooth(2.95, 3.25, t) * (1 - smooth(3.35, 3.75, t)) + 0.022 * smooth(3.5, 3.8, t) * (1 - smooth(4.3, 4.5, t)) + 0.048 * smooth(IMPACT_AT - 0.02, IMPACT_AT + 0.13, t) * (1 - smooth(IMPACT_AT + 0.3, IMPACT_AT + 0.75, t)));
   s.shafts = shafts(t);
   return s;
 }
 
+/** The water driven up on either side of the falling body (px), and how far out from it that stands. */
+export function heaveAt(t: number, v: View): [number, number] {
+  const narrow = isNarrow(v);
+  const up = smooth(IMPACT_AT - 0.03, IMPACT_AT + 0.13, t) * (1 - smooth(IMPACT_AT + 0.25, IMPACT_AT + 0.7, t));
+  HEAVE[0] = (narrow ? 44 : 62) * up;
+  HEAVE[1] = CROWN[narrow ? 'narrow' : 'wide'][0] * 0.56;
+  return HEAVE;
+}
+const HEAVE: [number, number] = [0, 1];
 /** How far into the water a point is (px), as the ocean's shader has it (`under`, asciiOcean.ts): keep the two alike. */
-function under(x: number, y: number, k: number, s: SeaSurface): number {
-  const away = x - s.x;
+function under(x: number, y: number, k: number, s: SeaSurface, [heave, reach]: [number, number]): number {
+  const away = x - s.x, q = (away / reach) ** 2;
   const line = s.line + s.swell * (0.62 * Math.sin(x * 0.0102 + k * 1.1) + 0.28 * Math.sin(x * 0.0231 - k * 1.7) + 0.1 * Math.sin(x * 0.061 + k * 2.6))
-    - s.bulge * Math.exp((-away * away) / 23000);
+    - s.bulge * Math.exp((-away * away) / 23000) - heave * q * Math.exp(1 - q);
   const d = y - line;
   if (!(s.window > 0)) return d;
   const qy = (y - s.y) / 0.34, far = Math.hypot(away, qy), a = Math.atan2(qy, away);
@@ -144,11 +157,11 @@ function under(x: number, y: number, k: number, s: SeaSurface): number {
 }
 /** Where the water's edge stands at `x` (px). */
 export function edgeAt(x: number, t: number, v: View): number {
-  const s = surfaceAt(t, v), k = livedAt(t);
+  const s = surfaceAt(t, v), k = livedAt(t), heave = heaveAt(t, v);
   if (!s) return -1e4;
-  if (!(s.window > 0)) return -under(x, 0, k, s);
+  if (!(s.window > 0)) return -under(x, 0, k, s, heave);
   let air = Math.min(s.line - 60, s.y), water = v.height * 1.6;
-  for (let i = 0; i < 12; i++) { const y = (air + water) / 2; if (under(x, y, k, s) < 0) air = y; else water = y; }
+  for (let i = 0; i < 12; i++) { const y = (air + water) / 2; if (under(x, y, k, s, heave) < 0) air = y; else water = y; }
   return water;
 }
 
@@ -158,19 +171,19 @@ export function edgeAt(x: number, t: number, v: View): number {
  *  the horizontal, to the left (degrees), how far away from the camera, and its roll (radians). */
 interface Course { x: (t: number) => number; y: (t: number) => number; length: (t: number) => number; nose: (t: number) => number; away: (t: number) => number; roll: (t: number) => number }
 const WIDE = (end: End): Course => ({
-  x: track([0, 1.05], [0.5, 1], [1, 0.86], [1.5, 0.79], [2, 0.76], [2.4, 0.7], [2.8, 0.65], [3.1, 0.64], [3.5, 0.65], [4.3, 0.642], [4.75, 0.7], [5.25, 0.86], [LENGTH, end.x]),
-  y: track([0, 0.66], [0.5, 1.4], [0.95, 2.2], [1.4, 1.2], [1.7, 0.62], [2, 0.24], [2.35, 0.24], [2.8, 0.42], [3.1, 0.47], [3.5, 0.545], [3.9, 0.527], [4.3, 0.55], [4.62, 0.7], [5, 0.86], [5.4, 0.75], [LENGTH, end.y]),
-  length: track([0, 2.08], [1, 2.2], [1.6, 2.15], [2, 1.75], [2.4, 1.02], [2.8, 0.74], [3.1, 0.78], [3.5, 0.93], [4.3, 0.95], [4.75, 0.97], [LENGTH, end.length]),
-  nose: track([0, 38], [0.4, 46], [1, 74], [1.5, 79], [2.1, 80], [2.8, 82], [3.1, 78], [3.5, 63], [3.9, 57], [4.3, 47], [4.62, 14], [4.95, -14], [5.4, -28], [LENGTH, end.nose]),
-  away: track([0, 0], [1, 0.04], [1.6, 0.1], [2.2, 0.5], [2.8, 0.62], [3.15, 0.3], [3.5, 0.02], [4.3, -0.08], [4.8, 0.02], [LENGTH, -0.16]),
+  x: track([0, 1.05], [0.5, 1], [1, 0.86], [1.5, 0.79], [2, 0.76], [2.4, 0.7], [2.8, 0.65], [3.1, 0.64], [3.5, 0.65], [4.3, 0.642], [4.6, 0.7], [5, 0.79], [5.4, 0.9], [HELD, end.x], [LENGTH, end.x]),
+  y: track([0, 0.66], [0.5, 1.75], [0.7, 2.25], [1.14, 2.12], [1.4, 1.2], [1.7, 0.62], [2, 0.24], [2.35, 0.24], [2.8, 0.42], [3.1, 0.47], [3.5, 0.545], [3.9, 0.527], [4.3, 0.55], [4.62, 0.7], [5, 0.86], [5.4, 0.75], [HELD, end.y], [LENGTH, end.y]),
+  length: track([0, 2.08], [1, 2.2], [1.6, 2.15], [2, 1.75], [2.4, 1.02], [2.8, 0.74], [3.1, 0.78], [3.5, 0.93], [4.3, 0.95], [4.75, 0.97], [HELD, end.length], [LENGTH, end.length]),
+  nose: track([0, 38], [0.4, 46], [1, 74], [1.5, 79], [2.1, 80], [2.8, 82], [3.1, 78], [3.5, 63], [3.9, 57], [4.3, 47], [4.62, 14], [4.95, -14], [5.4, -28], [HELD, end.nose], [LENGTH, end.nose]),
+  away: track([0, 0], [1, 0.04], [1.6, 0.1], [2.2, 0.5], [2.8, 0.62], [3.15, 0.3], [3.5, 0.02], [4.3, -0.08], [4.8, 0.02], [HELD, -0.16], [LENGTH, -0.16]),
   roll: track([0, 0], [1.6, 0.06], [2.2, 0.1], [2.8, 0.1], [3.15, 0.5], [3.5, 0.72], [4.3, 0.92], [4.75, 0.7], [5.3, 0.16], [LENGTH, 0])
 });
 const NARROW = (end: End): Course => ({
-  x: track([0, 1.1], [0.5, 1], [1, 0.84], [1.5, 0.74], [2, 0.68], [2.4, 0.6], [2.8, 0.56], [3.1, 0.55], [3.5, 0.55], [3.9, 0.53], [4.3, 0.55], [4.75, 0.62], [5.25, 0.8], [LENGTH, end.x]),
-  y: track([0, 0.82], [0.5, 1.3], [0.95, 1.8], [1.4, 1.05], [1.7, 0.6], [2, 0.26], [2.35, 0.27], [2.8, 0.44], [3.1, 0.49], [3.5, 0.56], [3.9, 0.545], [4.3, 0.565], [4.62, 0.7], [5, 0.87], [5.4, 0.82], [LENGTH, end.y]),
-  length: track([0, 1], [1, 1.45], [1.6, 1.45], [2, 1.2], [2.4, 0.8], [2.8, 0.58], [3.1, 0.6], [3.5, 0.68], [4.3, 0.69], [4.75, 0.68], [LENGTH, end.length]),
-  nose: track([0, 58], [0.4, 60], [1, 78], [1.5, 82], [2.1, 83], [2.8, 86], [3.1, 86], [3.5, 80], [3.9, 74], [4.3, 62], [4.62, 24], [4.95, -4], [5.4, -12], [LENGTH, end.nose]),
-  away: track([0, 0], [1, 0.04], [1.6, 0.1], [2.2, 0.5], [2.8, 0.62], [3.15, 0.3], [3.5, 0.02], [4.3, -0.08], [4.8, 0.02], [LENGTH, -0.16]),
+  x: track([0, 1.1], [0.5, 1], [1, 0.84], [1.5, 0.74], [2, 0.68], [2.4, 0.6], [2.8, 0.56], [3.1, 0.55], [3.5, 0.55], [3.9, 0.53], [4.3, 0.55], [4.6, 0.76], [5, 0.82], [5.4, 0.87], [HELD, end.x], [LENGTH, end.x]),
+  y: track([0, 0.82], [0.5, 1.5], [0.7, 1.9], [1.14, 1.76], [1.4, 1.05], [1.7, 0.6], [2, 0.26], [2.35, 0.27], [2.8, 0.44], [3.1, 0.49], [3.5, 0.56], [3.9, 0.545], [4.3, 0.565], [4.62, 0.7], [5, 0.87], [5.4, 0.82], [HELD, end.y], [LENGTH, end.y]),
+  length: track([0, 1], [1, 1.45], [1.6, 1.45], [2, 1.2], [2.4, 0.8], [2.8, 0.58], [3.1, 0.6], [3.5, 0.68], [4.3, 0.69], [4.75, 0.68], [HELD, end.length], [LENGTH, end.length]),
+  nose: track([0, 58], [0.4, 60], [1, 78], [1.5, 82], [2.1, 83], [2.8, 86], [3.1, 86], [3.5, 80], [3.9, 74], [4.3, 62], [4.62, 24], [4.95, -4], [5.4, -12], [HELD, end.nose], [LENGTH, end.nose]),
+  away: track([0, 0], [1, 0.04], [1.6, 0.1], [2.2, 0.5], [2.8, 0.62], [3.15, 0.3], [3.5, 0.02], [4.3, -0.08], [4.8, 0.02], [HELD, -0.16], [LENGTH, -0.16]),
   roll: track([0, 0], [1.6, 0.06], [2.2, 0.1], [2.8, 0.1], [3.15, 0.5], [3.5, 0.8], [4.3, 1.0], [4.75, 0.7], [5.3, 0.16], [LENGTH, 0])
 });
 /** Where the course ends: the near whale as the cover holds it (whaleEye.ts), its eye in its place. */
@@ -189,7 +202,7 @@ function courseFor(v: View): Course {
   return course.is;
 }
 /** Body lengths swum: one great stroke to leave, four to climb, then the momentum carries it. */
-const swum = track([0, 0], [0.3, 0.05], [1, 0.62], [2, 1.75], [3, 3.0], [3.45, 3.32], [4.3, 3.47], [4.8, 3.62], [LENGTH, 3.95]);
+const swum = track([0, 0], [0.3, 0.05], [1, 0.62], [2, 1.75], [3, 3.0], [3.45, 3.32], [4.3, 3.47], [4.8, 3.62], [5.4, 3.78], [HELD, 3.86], [LENGTH + HANDOVER, 4.02]);
 const effort = track([0, 0.4], [0.5, 1.35], [2.9, 1.3], [3.4, 0.7], [3.7, 0.2], [4.4, 0.25], [5, 0.5], [LENGTH, 0.5]);
 /** The back arched as it leaves the water, and rounded as it falls. */
 const arch = track([0, 0], [0.5, 0.25], [1.2, 0.05], [2.9, 0.1], [3.35, 0.42], [3.9, 0.62], [4.3, 0.36], [4.75, -0.3], [5.3, -0.05], [LENGTH, 0]);
@@ -216,7 +229,7 @@ function choreographed(t: number, v: View): PassageWhalePose {
   }
   const h = 0.02;
   // Its own swimming, as the free swim will carry it on (the camera's part of the motion is not its own)
-  const speed = clamp((swum(t + h) - swum(t - h)) / (2 * h), 0.1, 0.34);
+  const speed = clamp((swum(t + h) - swum(t - h)) / (2 * h), 0.02, 0.34);
   return { visible: true, position, quaternion: orientWhale(fwd, up, roll), scale: WHALE_RIG.scale[0], bank: roll, articulation, fwd, up, speed, swim, bend: [0, climb] };
 }
 
@@ -236,9 +249,25 @@ function companion(t: number, seconds: number, v: View): PassageWhalePose {
   return { visible: t < 0.9 || t > 4.9, position: [position[0] * k, position[1] * k, position[2]], quaternion: orientWhale(fwd, up, 0), scale: k, bank: 0, articulation, fwd, up, speed: 0.14, swim, bend: [0, 0] };
 }
 
-const FROM_LIVE = (t: number) => smooth5(0.05, 0.95, t);
-/** How much of the whales is the film's: their free swim takes them back at the end. */
-export const blendAt = (t: number) => 1 - smooth5(LENGTH - 0.55, LENGTH, t);
+const FROM_LIVE = (t: number) => smooth5(0.05, 0.8, t);
+/**
+ * The whales are the film's own until the camera has gone under; then the free swim has them again,
+ * and the cover calls the near one up beside its title, as it does on any visit (whaleEye.ts). That
+ * takes it a second or two of swimming, which would be a lurch here: so the film goes on drawing its
+ * own whale, held in that same place, and only lets go of it once the live one has arrived.
+ */
+export const FREED_AT = 5.15;
+export const blendAt = (t: number) => (t < FREED_AT ? 1 : 0);
+/** How much of the whales on screen is still the film's, `after` seconds past its end. */
+export const heldAfter = (after: number) => 1 - smooth5(0.7, HANDOVER, after);
+/** A live whale and the film's, as one: `held` of it is the film's. */
+export function handOver<T extends StartPose>(live: T, film: PassageWhalePose, held: number, v: View): void {
+  const seen = seenBetween(live, film, held, v);
+  live.position = seen.position;
+  live.scale = seen.scale;
+  live.quaternion = qSlerp(live.quaternion, film.quaternion, held);
+  live.articulation = blendArticulation(live.articulation, film.articulation, held);
+}
 
 /** Both whales at film second `t`; `start` is how the live animals were when it began. */
 export function whalesAt(t: number, seconds: number, v: View, start: readonly StartPose[] | null): PassageSample {
@@ -257,9 +286,9 @@ export function whalesAt(t: number, seconds: number, v: View, start: readonly St
       };
     }
   }
-  return { p: t / LENGTH, stillness: stillnessAt(t), blend: blendAt(t), globalOpacity: 1, whales };
+  return { p: Math.min(1, t / LENGTH), stillness: stillnessAt(t), blend: blendAt(t), globalOpacity: 1, whales };
 }
-function seenBetween(a: StartPose, b: PassageWhalePose, w: number, v: View): { position: V3; scale: number } {
+function seenBetween(a: StartPose, b: StartPose, w: number, v: View): { position: V3; scale: number } {
   const z = ambientCamera(v.width, v.height).z;
   const seen = (p: V3) => 1 / Math.max(0.2, z - p[2]);
   const ka = seen(a.position), kb = seen(b.position);
@@ -291,7 +320,7 @@ export const bedAt = (t: number) => 0.8 * smooth(0.2, 0.9, t) * (1 - smooth(5.1,
 const FLIP_DEPTH = 0.455;
 export const whaleLook = {
   /** It is all but lost in the water where the ink turns over: light on dark above, dark on light below. */
-  opacity: (t: number) => 1 - 0.88 * Math.exp(-(((depthAt(t) - FLIP_DEPTH) / 0.026) ** 2)),
+  opacity: (t: number) => 1 - 0.88 * Math.exp(-(((depthAt(t) - FLIP_DEPTH) / 0.015) ** 2)),
   /** Against the light it loses its modelling and is a shape. */
   farFade: (t: number) => mix(0.5, 0.12, smooth(2.6, 3.2, t)),
   iris: (t: number) => 0.5 + 1.5 * smooth(3.2, 3.5, t) * (1 - smooth(4.4, 4.8, t)),
@@ -316,18 +345,19 @@ export const pageAt = {
 // ---- What the water throws up ---------------------------------------------------------------------
 
 /** One mark: x, y (px), its character's size (px), opacity, the character, and its tone (0 the water's
- *  ink, 1 the pale of broken water). */
+ *  ink, 1 the pale of broken water, -1 the whale's own ink). */
 export const MARK = 6;
-export const MAX_MARKS = 1500;
+export const MAX_MARKS = 1900;
 /** The characters of the film, in the renderer's own set (whale3dRenderer.ts, ATLAS_CHARS). */
-export const FILM_GLYPHS = "|:.'^*o~-_,`";
+export const FILM_GLYPHS = "|:.'^*o~-_,`#@%";
 const G = Object.fromEntries([...FILM_GLYPHS].map((c, i) => [c, i])) as Record<string, number>;
 const RUN = [G['|'], G['|'], G[':'], G[':'], G['.']];
 
-export interface Marks { data: Float32Array; count: number }
+/** The first `behind` of them stand behind the whale. */
+export interface Marks { data: Float32Array; count: number; behind: number }
 /** Every mark is one cell of the whales' own engraving, so it is as sharp as they are (px). */
 export const CELL = 10;
-export const newMarks = (): Marks => ({ data: new Float32Array(MAX_MARKS * MARK), count: 0 });
+export const newMarks = (): Marks => ({ data: new Float32Array(MAX_MARKS * MARK), count: 0, behind: 0 });
 const put = (m: Marks, x: number, y: number, size: number, alpha: number, glyph: number, tone: number) => {
   if (alpha < 0.02 || m.count >= MAX_MARKS || !Number.isFinite(x + y)) return;
   const k = m.count++ * MARK, d = m.data;
@@ -372,15 +402,18 @@ function onFlipper(f: SkinnedFrames, pose: PassageWhalePose, left: boolean, u: n
 
 /** Everything the film draws in characters of its own at second `t`, into `m`. */
 export function marksAt(t: number, v: View, shed: Shed, m: Marks): Marks {
-  m.count = 0;
-  const narrow = isNarrow(v), lived = livedAt(t), line = surfaceLine(t, v);
+  m.count = m.behind = 0;
+  const narrow = isNarrow(v), lived = livedAt(t), line = surfaceLine(t, v), fell = t - IMPACT_AT;
   if (t > 0.3 && t < 3.2) streaks(t, v, narrow, m);
-  if (t > 3.02 && t < 5.3) {
+  const splash = fell > 0 && fell < 0.95;
+  if (splash) crown(t, v, narrow, line, true, m);
+  m.behind = m.count;
+  if (t > 3.02 && t < 4.95) {
     skirt(t, v, narrow, lived, m);
     drops(t, v, lived, shed, m);
   }
-  if (t > IMPACT_AT - 0.1) crown(t, v, narrow, line, m);
-  if (t > IMPACT_AT + 0.1) bubbles(t, v, narrow, m);
+  if (splash) crown(t, v, narrow, line, false, m);
+  if (fell > 0.1) bubbles(t, v, narrow, m);
   return m;
 }
 
@@ -406,14 +439,14 @@ function streaks(t: number, v: View, narrow: boolean, m: Marks) {
 
 /** Where the body goes through the surface (px), kept a little behind it as water is. */
 const THROUGH = [
-  track([3, 0.635], [3.5, 0.69], [4.3, 0.71], [4.62, 0.68], [5, 0.7]),
-  track([3, 0.55], [3.5, 0.6], [4.3, 0.62], [4.62, 0.6], [5, 0.62])
+  track([3, 0.635], [3.5, 0.69], [4.3, 0.71], [4.53, 0.69], [5, 0.69]),
+  track([3, 0.55], [3.5, 0.6], [4.3, 0.62], [4.53, 0.56], [5, 0.56])
 ];
 export const throughX = (t: number, v: View) => THROUGH[isNarrow(v) ? 1 : 0](t) * v.width;
 
 /** The broken water round the body where it stands in the surface. */
 function skirt(t: number, v: View, narrow: boolean, lived: number, m: Marks) {
-  const shown = smooth(3.05, 3.25, t) * (1 - smooth(4.6, 4.95, t));
+  const shown = smooth(3.05, 3.25, t) * (1 - smooth(4.4, 4.6, t));
   if (!shown) return;
   const count = narrow ? 90 : 190, reach = (narrow ? 0.3 : 0.17) * v.width, cx = throughX(t, v);
   const heave = smooth(3.05, 3.3, t) * (1 - smooth(3.3, 3.75, t));
@@ -446,32 +479,81 @@ function drops(t: number, v: View, lived: number, shed: Shed, m: Marks) {
   }
 }
 
-export const CROWN = { spikes: 16, wide: [540, 270] as [number, number], narrow: [300, 190] as [number, number], marks: [620, 260] as [number, number] };
-/** How high a drop stands at `age` seconds, thrown to reach `reach`: up fast, down slowly. */
-export function thrown(age: number, reach: number): number {
-  const rise = 0.27 * Math.sqrt(Math.max(1e-3, reach)), g = (2 * reach) / (rise * rise);
-  return age <= rise ? (g * rise * age) - 0.5 * g * age * age : reach - 0.5 * (0.3 * g) * (age - rise) ** 2;
+/** The crown's width at the water and the height of its points (px). */
+export const CROWN = { spikes: 16, wide: [620, 270] as [number, number], narrow: [330, 195] as [number, number], spray: [120, 50] as [number, number] };
+/** How high the crown stands at `age` seconds, of a throw that reaches 1: up fast, down slowly. */
+export function thrown(age: number): number {
+  const rise = 0.24, g = 2 / (rise * rise);
+  return age <= rise ? g * rise * age - 0.5 * g * age * age : 1 - 0.5 * (0.24 * g) * (age - rise) ** 2;
 }
-/** The crown: a ring of water driven up in sixteen points where the whale fell. */
-function crown(t: number, v: View, narrow: boolean, line: number, m: Marks) {
-  const [w, h] = narrow ? CROWN.narrow : CROWN.wide, count = CROWN.marks[narrow ? 1 : 0];
-  const cx = throughX(IMPACT_AT, v), since = t - IMPACT_AT, stood = surfaceLine(IMPACT_AT, v);
-  if (since > 1) return;
-  // The splash is near the camera: it is left behind by less than the surface is
-  const base = stood + (line - stood) * 0.5;
-  for (let i = 0; i < count; i++) {
-    const spike = i % CROWN.spikes, sheet = i % 5 === 0;
-    const a = (2 * Math.PI * (spike + 0.5 * hash(spike, 30) + (sheet ? hash(i, 31) : 0))) / CROWN.spikes, far = Math.sin(a) < 0;
-    // Each point is a jet: a broad foot, a thin neck, a tip that breaks into drops
-    const u = sheet ? 0.32 * hash(i, 32) : hash(i, 32), age = since - 0.03 * hash(spike, 33) - 0.02 * hash(i, 33);
+const FOOT = [G['#'], G['@'], G['%'], G['#']], WALL = [G['#'], G['*'], G['%'], G['*']], THIN = [G['*'], G[':'], G['*'], G['|']];
+/** Where a whale's eye is on the screen: no water stands on it. */
+const eyeAt = { x: 0, y: 0 };
+const spine = new Float32Array(48 * 3);
+function findEye(t: number, v: View) {
+  const pose = choreographed(t, v);
+  bodyOnScreen(pose, v, spine);
+  const n = Math.floor(EYE_S * 47), u = EYE_S * 47 - n;
+  eyeAt.x = mix(spine[n * 3], spine[n * 3 + 3], u);
+  eyeAt.y = mix(spine[n * 3 + 1], spine[n * 3 + 4], u);
+}
+/**
+ * The crown: a ring of water thrown up where the whale fell, a wall a few characters high that runs
+ * all the way round and is drawn out into sixteen points. It is engraved on the same cells as the
+ * animal. One half of the ring stands behind the body and one before it, so the body lies in it; as
+ * it comes down its cells let go of each other, the points first.
+ */
+function crown(t: number, v: View, narrow: boolean, line: number, back: boolean, m: Marks) {
+  const [w, h] = narrow ? CROWN.narrow : CROWN.wide, since = t - IMPACT_AT, cx = throughX(IMPACT_AT, v), R = w / 2;
+  const stands = Math.max(0, thrown(since)), broken = smooth(0.42, 0.85, since), shown = 1 - smooth(0.66, 0.9, since);
+  if (stands <= 0.02) return;
+  if (!back) findEye(t, v);
+  const tone = back ? 0 : -1, open = 0.82 + 0.18 * smooth(0, 0.2, since), deep = (narrow ? 26 : 34) * open;
+  // Seen from just above the water: the far edge is on the waterline, the near one a little below it
+  const cell = (x: number, y: number, u: number, id: number, glyph: number, alpha: number) => {
+    const holds = hash(id, 35);
+    if (holds < broken * (0.35 + 0.9 * u)) return;
+    const adrift = broken * 40 * (holds - 0.5);
+    const px = Math.round((x + adrift) / 6) * 6, py = Math.round(y / CELL) * CELL + Math.abs(adrift);
+    if (!back && Math.hypot(px - eyeAt.x, py - eyeAt.y) < 48) return;
+    put(m, px, py, CELL, shown * alpha, glyph, tone);
+  };
+  const footAt = (x: number, near: number) => line + deep + near * deep - (edgeAt(x, t, v) < line ? Math.min(40, (line - edgeAt(x, t, v)) * 0.7) : 0);
+  // The wall
+  const wall = Math.max(1, Math.round((narrow ? 3 : 4) * Math.min(1, stands * 1.6)));
+  for (let c = Math.ceil((-R * open) / 6); c * 6 <= R * open; c++) {
+    const side = (c * 6) / (R * open), near = Math.sqrt(1 - side * side) * (back ? -1 : 1), foot = footAt(cx + c * 6, near);
+    for (let k = 0; k < wall; k++) {
+      const id = 90000 + (back ? 0 : 5000) + c * 11 + k, top = k === wall - 1;
+      if (hash(id, 40) < (top ? 0.45 : 0.12)) continue;
+      cell(cx + c * 6 + side * k * 4, foot - k * CELL, 0.12, id, top ? [G['~'], G['*'], G["'"], G['^']][Math.floor(hash(id, 41) * 4)] : (k ? WALL : FOOT)[Math.floor(hash(id, 41) * 4)], 0.95);
+    }
+  }
+  // The points
+  for (let j = 0; j < CROWN.spikes; j++) {
+    const a = (2 * Math.PI * (j + 0.5 + 0.3 * (hash(j, 30) - 0.5))) / CROWN.spikes, near = Math.sin(a), out = Math.cos(a);
+    if (near < 0 !== back) continue;
+    // The near ones are cut lower, or they would hide the animal the ring is about
+    const tall = (0.66 + 0.34 * hash(j, 34)) * (back ? 1 : 0.62) * h * stands, rows = Math.floor(tall / CELL);
+    const lean = Math.sign(out) * mix(0.21, 0.47, Math.abs(out)), x0 = cx + out * R * open, foot = footAt(x0, near);
+    for (let k = 1; k <= rows; k++) {
+      const u = k / rows, half = 2.4 * (1 - u) ** 0.62 + (narrow ? 2 : 3.2) * Math.exp(-k * 0.55), x = x0 + lean * k * CELL * (0.75 + 0.25 * u);
+      for (let c = Math.ceil(-half); c <= half; c++) {
+        const id = j * 2003 + k * 37 + c, i = Math.floor(hash(id, 36) * 4), edge = Math.abs(c) > half - 1;
+        const tip = k >= rows - 1;
+        if (tip && c) continue;
+        cell(x + c * 6, foot - k * CELL, u, id, tip ? (k === rows ? G['o'] : G["'"]) : u > 0.62 ? THIN[i] : edge ? [G['|'], G['*'], G[':'], G['*']][i] : u > 0.25 ? WALL[i] : FOOT[i], edge ? 0.8 : 0.95);
+      }
+    }
+  }
+  if (!back) return;
+  // Drops flung clear of it
+  const spray = CROWN.spray[narrow ? 1 : 0];
+  for (let i = 0; i < spray; i++) {
+    const a = 2 * Math.PI * hash(i, 31), age = since - 0.05 * hash(i, 32);
     if (age <= 0) continue;
-    const tall = (0.62 + 0.38 * hash(spike, 34)) * (far ? 0.86 : 1), up = thrown(age, Math.max(0.02, u * tall)) * h;
-    const lean = 0.62 + 0.2 * (1 - Math.exp(-age * 6)) + 0.3 * u * Math.min(1, age * 2.2);
-    const loose = (sheet ? 10 : 4 + 15 * (1 - u) ** 2) + 40 * Math.max(0, age - 0.3) * (0.3 + u);
-    const x = cx + Math.cos(a) * (w / 2) * lean + (hash(i, 35) - 0.5) * loose, y = base + Math.sin(a) * (w / 2) * lean * 0.24 - up;
-    const gone = up < 0 ? clamp01(-up / (h * 0.5)) : 0;
-    const glyph = age > 0.42 ? [G["'"], G['.'], G['o'], G[':']][i % 4] : u > 0.85 ? [G["'"], G['^'], G["'"]][i % 3] : u > 0.4 ? [G['|'], G['*'], G[':'], G['|']][i % 4] : [G['*'], G['o'], G['*'], G['~']][i % 4];
-    put(m, x, y, CELL, smooth(0, 0.04, age) * (1 - gone) * (1 - smooth(0.62, 0.98, since)) * (far ? 0.6 : 1), glyph, i % 7 === 0 ? 0.8 : 0);
+    const up = thrown(age * (0.8 + 0.5 * hash(i, 33))) * h * (0.5 + 0.85 * hash(i, 37)), wide = 0.8 + (0.35 + 0.6 * hash(i, 38)) * Math.min(1, age * 1.7);
+    if (up > 0) put(m, cx + Math.cos(a) * R * wide, line - up, CELL, shown * (0.4 + 0.55 * hash(i, 39)), [G['.'], G["'"], G['o'], G['*'], G[':']][i % 5], 0);
   }
 }
 
