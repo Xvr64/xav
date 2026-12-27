@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JOURNEYS, RECOMMENDED_JOURNEY, arrival, enterContact, enterJourney, isGatedKey } from './journeyEntry.ts';
+import { JOURNEYS, RECOMMENDED_JOURNEY, arrival, enterJourney, enterSection, isGatedKey } from './journeyEntry.ts';
 import { DIRECT_START, creation } from './creationTimeline.ts';
 import { endHandoff, handoff, handoffRunning } from './journeyHandoff.ts';
 
@@ -55,27 +55,29 @@ test('01 Direct hands off into the Earth transformation opening instead of bypas
   }
 });
 
-test('enterContact closes arrival and finishes creation without starting a 3D handoff', () => {
-  arrival.open = true;
-  arrival.selected = 'passage';
-  creation.active = true;
-  creation.state = 'PAUSED';
-  endHandoff();
-  let launches = 0;
-  const listener = () => { launches++; };
-  arrival.listeners.add(listener);
-  try {
-    enterContact();
-    enterContact(); // duplicate click ignored
-    assert.equal(arrival.open, false);
-    assert.equal(arrival.selected, null);
-    assert.equal(launches, 1);
-    assert.equal(creation.active, false);
-    assert.equal(creation.state, 'COMPLETED');
-    assert.equal(creation.reason, 'contact');
-    assert.equal(handoffRunning(), false);
-  } finally {
-    arrival.listeners.delete(listener);
+test('a masthead shortcut closes the arrival and finishes creation without starting a 3D handoff', () => {
+  for (const section of ['introduction', 'work', 'contact']) {
+    arrival.open = true;
+    arrival.selected = 'passage';
+    creation.active = true;
+    creation.state = 'PAUSED';
+    endHandoff();
+    let launches = 0;
+    const listener = () => { launches++; };
+    arrival.listeners.add(listener);
+    try {
+      enterSection(section);
+      enterSection(section); // duplicate click ignored
+      assert.equal(arrival.open, false);
+      assert.equal(arrival.selected, null);
+      assert.equal(launches, 1);
+      assert.equal(creation.active, false);
+      assert.equal(creation.state, 'COMPLETED');
+      assert.equal(creation.reason, section);
+      assert.equal(handoffRunning(), false);
+    } finally {
+      arrival.listeners.delete(listener);
+    }
   }
 });
 

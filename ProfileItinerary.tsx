@@ -179,18 +179,6 @@ export const PROFILE_ITINERARY_CITIES: readonly ProfileCitySlot[] = [
   }
 ] as const;
 
-/** Direct internal lookup between each city identifier and its default media slot. */
-export const PROFILE_CITY_SLOT_MAP: Readonly<Record<ProfileCityId, ProfileCitySlot>> =
-  Object.freeze(
-    PROFILE_ITINERARY_CITIES.reduce(
-      (acc, slot) => {
-        acc[slot.id] = slot;
-        return acc;
-      },
-      {} as Record<ProfileCityId, ProfileCitySlot>
-    )
-  );
-
 export type ProfileCitySlotOverrides = Partial<
   Record<ProfileCityId, Partial<Omit<ProfileCitySlot, 'id' | 'city'>>>
 >;
@@ -276,6 +264,8 @@ interface MemoryInspectionProps {
  * controller ignores input while an aria-modal dialog is shown, and nothing bubbles past it).
  */
 const MemoryInspection: React.FC<MemoryInspectionProps> = ({ slot, onClose }) => {
+  // The water behind the page as the photograph opens; the page holds still under it
+  const [water] = useState(() => getComputedStyle(document.body).backgroundColor);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dismissRef = useRef<HTMLButtonElement | null>(null);
   const period = CITY_PERIOD[slot.id];
@@ -335,6 +325,7 @@ const MemoryInspection: React.FC<MemoryInspectionProps> = ({ slot, onClose }) =>
     <div
       ref={layerRef}
       className="profile-memory-inspect"
+      style={{ '--ocean-background': water } as React.CSSProperties}
       role="dialog"
       aria-modal="true"
       aria-label={period ? `${slot.city}, ${period}` : slot.city}

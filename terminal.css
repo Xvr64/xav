@@ -218,14 +218,6 @@ body {
   text-wrap: balance;
   margin: 0;
 }
-.terminal-portfolio .ocean-h3 {
-  font-family: var(--font-sans);
-  font-size: var(--text-h3);
-  font-weight: 400;
-  line-height: var(--leading-h3);
-  letter-spacing: var(--tracking-h3);
-  margin: 0;
-}
 /* Reading text in entries and lists defaults to the reading face; metadata keeps its own voice,
    and any role class (lead, degree, role) overrides this without needing an ID */
 .terminal-portfolio :where(article p, article li, #skills li, #interests li):not(.meta) {
@@ -252,33 +244,6 @@ body {
    --------------------------------------------------------------------------- */
 .hero-runway { position: relative; }
 .hero-stage { position: sticky; top: 0; height: 100svh; }
-.cover-imprint, .cover-foot {
-  position: absolute;
-  left: 0;
-  color: var(--ink-primary);
-}
-.cover-imprint { top: clamp(21px, 3.6vh, 40px); }
-.cover-signature {
-  margin: 0;
-  font: 400 clamp(24px, 2.2vw, 35px)/1 var(--font-display);
-  letter-spacing: -0.035em;
-}
-.cover-specialty, .cover-foot {
-  font: 400 var(--text-meta)/1.5 var(--font-mono);
-}
-.cover-specialty { margin: 10px 0 0; color: var(--ink-secondary); }
-.cover-foot {
-  top: calc(100svh - clamp(62px, 8vh, 84px));
-  right: 0;
-  border-top: 1px solid var(--rule-20);
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 24px;
-  padding-top: 10px;
-}
-.cover-foot p { margin: 0; }
-.cover-foot p span { padding: 0 0.6em; opacity: 0.55; }
 /* Minimal centered Scroll cue on the cover */
 .hero-scroll-cue {
   position: absolute;
@@ -324,26 +289,6 @@ body {
     opacity: 0.6;
   }
 }
-
-.cover-foot a,
-.cover-foot-action {
-  padding-block: 4px;
-  white-space: nowrap;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
-  transition: text-decoration-color 160ms;
-}
-.cover-foot a:hover,
-.cover-foot-action:hover { text-decoration-color: currentColor; }
-.cover-foot a span,
-.cover-foot-action span { margin-left: 0.45em; }
 @media (prefers-reduced-motion: no-preference) {
   .hero-runway { height: 300svh; }
   /* The name resolved on the cover carries the page's heading visually */
@@ -474,7 +419,7 @@ body {
 .terminal-overview .intro-facts { grid-column: c / end; grid-row: 2; margin: 0; }
 .intro-facts > div + div { margin-top: var(--space-s); }
 .intro-facts dt { margin: 0; }
-.intro-facts dd { margin: var(--space-2xs) 0 0; }
+.intro-facts dd { margin: var(--space-2xs) 0 0; letter-spacing: 0; }
 
 /* Entries are wrapped by reveal blocks, so rhythm is set on the list, not on siblings */
 .entry-list > * + * { margin-top: var(--space-xl); }
@@ -586,7 +531,7 @@ body {
   margin-top: var(--space-s);
   color: var(--ink-52595E, #52595E);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-meta);
   letter-spacing: var(--tracking-mono);
 }
 .exp-toggle:hover { color: var(--ink-171717, #171717); }
@@ -626,6 +571,36 @@ body {
 }
 .work-tools { grid-column: c / end; }
 .work-tools li + li { margin-top: var(--space-2xs); }
+
+/* The CV read in place (CvDialog.tsx): paper on the darkened water */
+.cv-dialog {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: clamp(12px, 2.5vw, 24px);
+  border: 0;
+  background: transparent;
+  color: #f5f3ee;
+}
+.cv-dialog[open] { display: grid; place-items: center; }
+.cv-dialog::backdrop { background: rgba(1, 5, 14, 0.78); }
+.cv-dialog-panel { display: flex; flex-direction: column; width: min(100%, 896px); height: min(100%, 88vh); background: #efece6; }
+.cv-dialog-bar {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2.4vw, 28px);
+  min-height: 48px;
+  padding-inline: clamp(14px, 2vw, 24px);
+  background: #171717;
+  font: 400 var(--text-meta)/1.5 var(--font-mono);
+}
+.cv-dialog-bar h2 { flex: 1; min-width: 0; margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-dialog-bar :is(a, button) { display: inline-flex; align-items: center; gap: 0.45em; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cv-dialog-bar button:last-child { min-width: 44px; justify-content: flex-end; }
+.cv-dialog-bar :is(a, button):hover { color: #b6c5b0; }
+.cv-dialog iframe { flex: 1; width: 100%; border: 0; }
 
 /* ---------------------------------------------------------------------------
    05 · Skills — an architectural triptych across the measure: three disciplines side by side,
@@ -852,6 +827,7 @@ body {
 .contact-foot .contact-cv .meta { margin-top: var(--space-2xs); }
 .contact-foot .contact-elsewhere { grid-column: c / end; }
 .contact-elsewhere li + li { margin-top: var(--space-xs); }
+.contact-elsewhere a[href^='tel:'] { letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .contact-elsewhere .contact-sign { margin-top: var(--space-l); }
 /* Touch targets of at least 44px: an inline link's vertical padding widens what a finger can hit
    without moving a single line (inline padding never enters the line box) */
@@ -872,7 +848,7 @@ body {
 /* Text-weight controls: quiet outlines, never filled panels */
 .text-control {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-meta);
   letter-spacing: var(--tracking-mono);
   display: inline-flex;
   align-items: center;
@@ -891,7 +867,7 @@ body {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
-  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
+  text-decoration-color: var(--link-rule);
   transition: text-decoration-color 160ms ease, color 160ms ease;
 }
 .text-control--bare:hover {
@@ -902,11 +878,22 @@ body {
 /* ---------------------------------------------------------------------------
    Links & focus
    --------------------------------------------------------------------------- */
+.terminal-portfolio { --link-rule: color-mix(in srgb, currentColor 42%, transparent); }
+/* A decoding word is an inline-block, which its link's underline never reaches: the word draws
+   its own (the source is the visible copy under reduced motion) */
+.terminal-portfolio :is(a, .text-control--bare) :is(.ascii-source, .ascii-visual) {
+  text-decoration: underline 1px var(--link-rule);
+  text-underline-offset: inherit;
+  transition: text-decoration-color 160ms;
+}
+.terminal-portfolio :is(a, .text-control--bare):hover :is(.ascii-source, .ascii-visual) { text-decoration-color: currentColor; }
+/* Pressed: an immediate answer, released with the control's own ease */
+.terminal-portfolio :is(a, .text-control--bare, .desktop-console-trigger):active { opacity: 0.6; transition-duration: 0s; }
 .terminal-portfolio a {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
-  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
+  text-decoration-color: var(--link-rule);
   transition: text-decoration-color 160ms, color 160ms;
 }
 .terminal-portfolio a:hover { text-decoration-color: currentColor; }
@@ -945,12 +932,6 @@ body {
    --------------------------------------------------------------------------- */
 @media (max-width: 767px) {
   :root { --section-gap: 112px; }
-  .cover-imprint { max-width: calc(100% - 148px); }
-  .cover-specialty { font-size: 11px; }
-  .cover-foot { font-size: 12px; align-items: center; gap: 16px; }
-  .cover-foot p { max-width: 23ch; }
-  .cover-foot p span { display: none; }
-  .cover-foot p { text-wrap: balance; }
   .ed-grid { grid-template-columns: minmax(0, 1fr); }
   .ed-grid > *,
   .minimal-hero .cover-title > * { grid-column: 1 / -1 !important; grid-row: auto !important; }
@@ -967,7 +948,11 @@ body {
   .section-head { padding-bottom: var(--space-l); }
   .entry-list--wide > * + * { margin-top: var(--space-xl); }
   .exp-entry { row-gap: var(--space-s); }
-  .exp-entry .exp-scope { margin-top: var(--space-xs); }
+  .exp-entry .exp-scope { margin-top: 0; }
+  .exp-toggle { margin-top: 4px; }
+  /* The tools on one line: an entry is a glance */
+  .work-tools { display: flex; flex-wrap: wrap; column-gap: var(--space-s); }
+  .work-tools li + li { margin-top: 0; }
   .skill-row { padding-top: 12px; }
   .terminal-portfolio #skills .skill-label { font-size: clamp(22px, 5.8vw, 26px); margin-bottom: 8px; }
   .terminal-portfolio #skills .skill-items li { padding-block: 6px; font-size: 15.5px; }
@@ -1020,11 +1005,8 @@ body {
 .ascii-cell.unresolved { transform: translateY(var(--decode-lift, 0)); opacity: 0.76; }
 .meta .ascii-cell.unresolved { opacity: 0.48; }
 
-/* The decoding sound's only control: a quiet mono label in the top-right corner, in the page's
-   own ink. Text at the very top of the viewport is in the
-   invisible band of the decode, so the control never sits over readable copy. */
-.terminal-portfolio { --sound-toggle-space: 112px; }
-/* Persistent top-right site controls: sound on/off + CV link across the entirety of the site */
+/* The site's one fixed control, top right. Text at the very top of the viewport is in the invisible
+   band of the decode, so the control never sits over readable copy. */
 .fixed-top-controls {
   position: fixed;
   top: calc(clamp(22px, 3.6vh, 40px) - 7px);
@@ -1037,60 +1019,10 @@ body {
 }
 @media (max-width: 767px) {
   .fixed-top-controls { gap: 14px; }
-  .fixed-top-controls .decode-sound-toggle { font-size: 0; gap: 0; width: 26px; justify-content: center; }
-  .fixed-top-controls .decode-sound-state { display: none; }
-}
-
-.decode-sound-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
-  line-height: var(--leading-meta);
-  letter-spacing: var(--tracking-mono);
-  color: var(--ink-52595E, var(--ink-muted));
-  /* Resting opacity >= 0.82 keeps 13px mono >= 4.5:1 WCAG AA over deep #172264 water. */
-  opacity: 0.82;
-  cursor: pointer;
-  transition: opacity 0.2s ease;
-}
-.decode-sound-toggle svg { width: 14px; height: 14px; flex: none; }
-.decode-sound-state { min-width: 3ch; text-align: left; }
-.decode-sound-toggle:hover,
-.decode-sound-toggle[aria-pressed='true'] { opacity: 1; }
-.decode-sound-toggle:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; opacity: 1; }
-
-.fixed-cv-link {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  font-family: var(--font-mono);
-  font-size: var(--text-meta);
-  line-height: var(--leading-meta);
-  letter-spacing: var(--tracking-mono);
-  color: var(--ink-171717, #171717);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
-  transition: text-decoration-color 160ms, color 160ms;
-}
-.fixed-cv-link:hover {
-  text-decoration-color: currentColor;
-}
-.fixed-cv-link:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 3px;
 }
 
 @media print {
   .fixed-top-controls { display: none !important; }
-  .cover-foot, .cover-imprint { display: none; }
 }
 
 .desktop-console-trigger {
@@ -1098,19 +1030,18 @@ body {
   min-width: 44px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 0 4px;
+  justify-content: flex-end;
+  padding: 0;
   border: 0;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-meta);
   letter-spacing: var(--tracking-mono);
-  color: var(--ink-52595E, var(--ink-muted));
-  opacity: 0.82;
+  color: var(--ink-2B353B, var(--ink-muted));
   cursor: pointer;
   transition: opacity 160ms ease, color 160ms ease;
 }
-.desktop-console-trigger:hover { opacity: 1; color: var(--ink-171717, #171717); }
+.desktop-console-trigger:hover { color: var(--ink-171717, #171717); }
 .desktop-console-trigger:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; }
 
 .globe-skip-btn {
@@ -1125,13 +1056,13 @@ body {
   border: 0;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-meta);
   letter-spacing: var(--tracking-mono);
-  color: var(--ink-52595E, var(--ink-muted));
+  color: var(--ink-2B353B, var(--ink-muted));
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
-  text-decoration-color: var(--rule-20, rgba(23, 23, 23, 0.3));
+  text-decoration-color: var(--link-rule);
   cursor: pointer;
   transition: color 160ms ease, text-decoration-color 160ms ease;
 }
@@ -1328,7 +1259,7 @@ body {
   .cmd-row .cmd-col-mode { display: none; }
 }
 @media (pointer: coarse) {
-  .cmd-item { padding-block: 5px; }
+  .cmd-item { padding-block: 12px; }
   /* The field is invisible (the prompt line draws the text), but below 16px iOS still zooms the
      page when it takes focus */
   .cmd-input { font-size: 16px; }
@@ -1457,7 +1388,6 @@ body {
   .ascii-word, .ascii-source { opacity: 1 !important; }
   .ascii-visual { visibility: hidden; }
   /* No decoding motion, so there is nothing for the decoding sound to accompany */
-  .decode-sound-toggle { display: none; }
   [data-editorial-section] { transition: none; }
   .skill-row::before, .skill-item, .skill-item-name, .skill-item-tick { transition: none !important; }
   .skill-item:hover .skill-item-name { transform: none !important; }
@@ -1465,7 +1395,7 @@ body {
 }
 
 @media print {
-  .ascii-visual, .decode-sound-toggle, .native-name { display: none !important; }
+  .ascii-visual, .native-name { display: none !important; }
   .lang-name .ascii-text { clip-path: none !important; }
   .ascii-word, .ascii-source, .ascii-text, [data-editorial-section] { opacity: 1 !important; }
 }
@@ -1560,7 +1490,8 @@ body {
    water, and the dates and places of the CV's rows in the deep */
 .globe-caption .meta,
 .globe-caption .globe-scroll-hint-text { color: var(--ink-162633, #162633); opacity: 1; }
-.terminal-portfolio :is(.exp-when, .work-when, .edu-when, .edu-where).meta { color: var(--ink-2B353B, #2B353B); opacity: 1; }
+.terminal-portfolio :is(.exp-when, .work-when, .edu-when, .edu-where, .edu-tier-label, .lang-level, .interest-label).meta,
+.terminal-portfolio .work-tools .meta { color: var(--ink-2B353B, #2B353B); opacity: 1; }
 
 /* The Globe's pinned runway: the city journey's 600vh. Reduced motion collapses it to one
    still stage held for one more screen: the length the water needs to darken from the cover's

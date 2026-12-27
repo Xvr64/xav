@@ -1,14 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { useEffect } from 'react';
 import { magneticCV, passage, easedPhase, chapterBounds, MAGNETIC_CHAPTERS } from './magneticCVState';
 import { entryEndFor } from './terminalMotion';
 import { advanceEncryptedLine, encryptedEntryProgress, encryptedCharacterState, ENCRYPTED_CHARSET, ENCRYPTED_ENTRY_END, type EncryptedLineState } from './encryptedMotion';
 import { creation, HERO_TEXT_AT } from './creationTimeline';
 import { EncryptedText } from './components/ui/encrypted-text';
-import {
-  disableDecodeSound, disposeDecodeSound, enableDecodeSound, noteDecodeActivity,
-  onDecodeSoundChange, syncDecodeSoundVisibility
-} from './decodeAudio';
+import { noteDecodeActivity } from './decodeAudio';
 import { createNativeName, type NativeName } from './nativeScript';
 import './terminal.css';
 
@@ -106,6 +102,8 @@ export function useEditorialScroll() {
       const blocks = new Map<HTMLElement, Line[]>();
       const lines: Line[] = [];
       words = [];
+      // Written after every word has been read: alternating the two lays the page out once per word
+      const opacities: [HTMLElement, string][] = [];
       document.querySelectorAll<HTMLElement>(ELIGIBLE).forEach(text => {
         if (text.closest(EXCLUDED)) return;
         const block = blockOf(text);
@@ -127,7 +125,7 @@ export function useEditorialScroll() {
               cells: null, states: new Int16Array(chars.length).fill(-2) };
             cache.set(el, word);
           }
-          el.style.opacity = word.progress > 0 || media.matches ? '1' : '0';
+          opacities.push([el, word.progress > 0 || media.matches ? '1' : '0']);
           word.left = rect.left;
           word.centerX = rect.left + rect.width / 2;
           // Existing cells remain drawn until a single read/write pass replaces their geometry.
@@ -156,6 +154,7 @@ export function useEditorialScroll() {
           line.currentP = Math.max(line.currentP, word.progress);
         });
       });
+      for (const [el, opacity] of opacities) el.style.opacity = opacity;
       for (const line of lines) {
         line.words.sort((a, b) => a.left - b.left);
         for (const word of line.words) {
@@ -168,7 +167,7 @@ export function useEditorialScroll() {
       pendingLines = lines.filter(line => line.words.some(word => word.progress < 1));
       pendingLines.sort((a, b) => a.top - b.top);
       dirty = false;
-      if (!audited && (import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+      if (!audited && import.meta.env?.DEV) {
         audited = true;
         auditCoverage();
       }
@@ -372,45 +371,4 @@ export function useEditorialScroll() {
       }
     };
   }, []);
-}
-/**
- * The decoding sound's only control: a small "sound on/off" label in the top-right corner. Off on every visit; it shows
- * "on" only once the audio context is actually running, and turns itself back off if the browser
- * takes the audio away.
- */
-export function DecodeSoundToggle() {
-  const [on, setOn] = useState(false);
-
-  useEffect(() => {
-    const unsubscribe = onDecodeSoundChange(setOn);
-    const onVisibility = () => syncDecodeSoundVisibility(document.hidden);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      unsubscribe();
-      document.removeEventListener('visibilitychange', onVisibility);
-      disposeDecodeSound();
-    };
-  }, []);
-
-  const toggle = () => {
-    if (on) disableDecodeSound();
-    else void enableDecodeSound();
-  };
-
-  const Icon = on ? Volume2 : VolumeX;
-  return (
-    <button
-      type="button"
-      className="decode-sound-toggle"
-      onClick={toggle}
-      aria-pressed={on}
-      title={on ? 'Mute the decoding sound' : 'Play the decoding sound'}
-    >
-      <Icon aria-hidden="true" strokeWidth={1.5} />
-      sound
-      <span className="decode-sound-state" aria-hidden="true">
-        {on ? 'on' : 'off'}
-      </span>
-    </button>
-  );
 }

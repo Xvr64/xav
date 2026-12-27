@@ -39,7 +39,7 @@ export const RECOMMENDED_JOURNEY: JourneyId = 'passage';
 export function shouldOfferJourneys(): boolean {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(location.search);
-  const dev = !!(import.meta as any).env?.DEV;
+  const dev = !!import.meta.env?.DEV;
   if (dev && params.has('journeys')) return true;
   // The opening's own QA tooling seeks its timeline directly
   if (dev && params.has('creationqa')) return false;
@@ -112,11 +112,14 @@ export function enterJourney(id: JourneyId) {
   launchJourney();
 }
 
-/** Dedicated exit for the Arrival masthead's Contact shortcut: closes the arrival and skips the opening. */
-export function enterContact() {
+/** The sections the arrival's masthead leads straight to. */
+export type ArrivalShortcut = 'introduction' | 'work' | 'contact';
+
+/** The masthead's exits: closes the arrival and skips the opening; JourneyArrival lands the page. */
+export function enterSection(section: ArrivalShortcut) {
   if (!arrival.open) return;
   arrival.selected = null;
-  if (creation.active) finishCreation('contact');
+  if (creation.active) finishCreation(section);
   launchJourney();
 }
 

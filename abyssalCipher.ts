@@ -3,7 +3,6 @@ import {
   clamp01,
   cubicBezier,
   depthPassagePhase,
-  easedPhase,
   oceanWaveY,
   type GestureDirection,
   type StaircaseLineBox,
@@ -198,7 +197,7 @@ function collectSectionPlanes(section: HTMLElement) {
   const children = [...section.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
   const hero = children[0] ? [children[0]] : [];
   const list = section.querySelector<HTMLElement>(
-    ':scope > .station-list, :scope > .edu-list, :scope > .skill-index, :scope > .lang-list, :scope > .interest-list'
+    ':scope > .station-list, :scope > .work-list, :scope > .edu-list, :scope > .skill-index, :scope > .lang-list, :scope > .interest-list'
   );
   const items = list
     ? [...list.children].filter((el): el is HTMLElement => el instanceof HTMLElement)
@@ -337,6 +336,10 @@ const LEAF_BLOCK_SELECTOR = [
   '.exp-company',
   '.exp-role',
   '.exp-scope li',
+  '.work-when',
+  '.work-head h3',
+  '.work-summary',
+  '.work-tools li',
   '.edu-tier-label',
   '.edu-when',
   '.edu-body h3',
@@ -934,9 +937,9 @@ export function createAbyssalCipher(): AbyssalCipher {
       rowOrderMap.set(el, order);
 
       // Sync architectural hairline unfurl CSS vars cleanly with the row's arrival
-      const datumTarget = el.matches('.exp-entry, .skill-row, .edu-entry--school, .contact-foot')
+      const datumTarget = el.matches('.exp-entry, .work-entry, .skill-row, .edu-entry--school, .contact-foot')
         ? el
-        : el.querySelector<HTMLElement>('.exp-entry, .skill-row, .edu-entry--school, .contact-foot');
+        : el.querySelector<HTMLElement>('.exp-entry, .work-entry, .skill-row, .edu-entry--school, .contact-foot');
       if (datumTarget) {
         datumTarget.style.setProperty('--cv-datum-delay', `${Math.round((st + 0.04) * duration)}ms`);
         datumTarget.style.setProperty('--cv-datum-dur', `${Math.round(0.24 * duration)}ms`);

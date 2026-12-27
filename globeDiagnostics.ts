@@ -2,7 +2,7 @@ import type { CinematicSnapshot } from './cinematicScroll';
 
 /** Opt-in local diagnostics. No console traffic, DOM or frame allocations when disabled. */
 export function mountGlobeDiagnostics(stage: HTMLElement) {
-  if (!(import.meta as any).env?.DEV || !new URLSearchParams(window.location.search).has('globeDebug')) return null;
+  if (!import.meta.env?.DEV || !new URLSearchParams(window.location.search).has('globeDebug')) return null;
   const samples: Record<string, unknown>[] = [];
   const panel = document.createElement('pre');
   panel.setAttribute('data-globe-diagnostics', '');
@@ -50,12 +50,12 @@ export function mountGlobeDiagnostics(stage: HTMLElement) {
     }
   };
   // Available for device inspection/export while ?globeDebug is enabled in the local server.
-  (window as any).__globeDiagnostics = samples;
+  window.__globeDiagnostics = samples;
   return {
     controller(sample: CinematicSnapshot, p: number) { controller = sample; progress = p; record('controller'); },
     render(p: number, cityIndex: number, drawMs?: number, city?: string, frameCount?: number, visibilityStale?: boolean) {
       record('render', p, cityIndex, drawMs, city, frameCount, visibilityStale);
     },
-    destroy() { panel.remove(); delete (window as any).__globeDiagnostics; }
+    destroy() { panel.remove(); delete window.__globeDiagnostics; }
   };
 }

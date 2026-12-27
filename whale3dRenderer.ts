@@ -759,6 +759,9 @@ export class WhaleAsciiRenderer {
   readonly skinTexture: THREE.DataTexture;
   readonly pivotUniforms: { uPivotL: { value: THREE.Vector3 }; uPivotR: { value: THREE.Vector3 }; uPivotF: { value: THREE.Vector3 } };
   lost = false;
+  /** The whales' programs (programsReady): started, and linked. */
+  private linking = false;
+  private linked = false;
   onContextLost: (() => void) | null = null;
 
   private readonly scene = new THREE.Scene();
@@ -801,6 +804,7 @@ export class WhaleAsciiRenderer {
   };
   private readonly onRestored = () => {
     this.lost = false;
+    this.linking = this.linked = false;
     this.atlasKey = '';
     this.skinTexture.needsUpdate = true;
     this.veilDirty = true;
@@ -1134,6 +1138,34 @@ export class WhaleAsciiRenderer {
   /** Rebuild the atlas on the next frame (after the web font has loaded). */
   invalidateAtlas() {
     this.atlasKey = '';
+  }
+
+  /**
+   * Whether the whales' programs have linked, starting them on the first call. A first render()
+   * links them on the spot, which on a cold shader cache froze the page for 0.8-1.4 s; with
+   * KHR_parallel_shader_compile the driver does it off the main thread and this never waits.
+   * Without the extension three reports them ready at once. Each is started with the target it
+   * draws to bound, so it is the program render() will look up. Draws nothing.
+   */
+  programsReady(): boolean {
+    if (this.lost) return false;
+    if (this.linked) return true;
+    const r = this.renderer;
+    if (!this.linking) {
+      this.linking = true;
+      this.ensureCells();
+      r.setRenderTarget(this.gbuffer);
+      r.compile(this.scene, this.camera);
+      this.quad.material = this.cellMaterial;
+      r.setRenderTarget(this.cells);
+      r.compile(this.quadScene, this.quadCamera);
+      this.quad.material = this.compositeMaterial;
+      r.setRenderTarget(null);
+      r.compile(this.quadScene, this.quadCamera);
+    }
+    this.linked = [...this.whales.map((w) => w.material), this.cellMaterial, this.compositeMaterial].every((material) =>
+      (r.properties.get(material) as { currentProgram?: { isReady(): boolean } }).currentProgram?.isReady() === true);
+    return this.linked;
   }
 
   render(drawOverlay = true, profileMemories = false) {

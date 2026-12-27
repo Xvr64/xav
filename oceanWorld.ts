@@ -148,48 +148,26 @@ export function glyphsAt(depth: number) {
 }
 
 const css = ([r, g, b]: RGB) => `${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}`;
-/** What is on screen now (wherever it was written), and what the document root holds. */
 let lastWater = '';
-let lastLow = '';
-let rootWater = '';
-let rootLow = '';
 let wantWater = '';
-let wantLow = '';
-let wantStageOnly = false;
 let lastWaterWrite = -Infinity;
 let waterTimer: ReturnType<typeof setTimeout> | 0 = 0;
 /**
- * How often the page's CSS may follow the water (ms). A custom property on <html> restyles the
- * whole document, measured at 18-28 ms a write on this page; written on every frame of the
- * descent, as it was, that held the Globe's film at 15-24 fps with half the main thread in forced
- * style recalculation. The water itself is the ocean's opaque canvas, which still draws the exact
- * colour on every frame; these properties only tint what sits on it (the text's halo, the Globe
- * caption's veil), where a step of a few levels of 255 inside a blurred shadow cannot be seen.
- * The last colour is always written once the water settles.
+ * How often the page's CSS follows the water (ms). The water itself is the ocean's opaque canvas,
+ * which draws the exact colour on every frame; the CSS colour only shows if that canvas is ever
+ * lost. It is written as `background-color` on the elements that paint it, never as a custom
+ * property on <html>: that restyles the whole document (17-20 ms a write on a desktop, 100-137 ms
+ * on a phone), and was the descent's periodic hitch.
  */
 export const WATER_CSS_INTERVAL_MS = 240;
 /** Whether a write is due `now`, given the last one (pure, for tests). */
 export const waterWriteDue = (now: number, last: number) => now - last >= WATER_CSS_INTERVAL_MS;
 
 /**
- * WHO IS READING THE WATER'S COLOUR — the Globe's stage alone, for the length of its film.
- *
- * Even at one write every 240 ms the root write is the film's periodic hitch: the halo is an
- * inherited text-shadow on <main>, so each new colour restyles every element of the CV (some
- * 1,500 of them, 36-46 ms measured), although through the film none of that copy is on screen.
- * The Globe's runway is 600vh with a pinned stage: while it covers the viewport, the only things
- * showing the water's colour are the stage itself (caption halo, caption veils), the corner
- * controls, and the page background behind the ocean's canvas.
- *
- * So while the stage is the whole screen (`globeStageFillsScreen`) the same values, at the same
- * cadence, are written on those few elements only: custom properties on the runway and the
- * controls (nearer than the root's, so they win inside), the background colour itself on the
- * three elements that paint it. The root keeps the colour it had. The moment the film comes
- * within a quarter screen of either end of the runway the overrides are taken off and the root is
- * brought up to date in the same task, well before anything else can be seen, and from then on
- * the root is written as it always was.
- * Nothing on screen ever holds a colour older than it would have before; what is skipped is only
- * the restyling of copy that is not there to be seen.
+ * WHO IS READING THE INK — the Globe's stage alone, for the length of its film. The palette
+ * (abyssPalette.ts) is a set of custom properties the whole CV inherits, so while the pinned stage
+ * is the whole screen it is written on the stage and the chrome over it, and the root takes it as
+ * the film comes within a quarter screen of either end of the runway.
  */
 /** How much of a screen from either end of the runway the root is written as before. The copy
  *  beyond each end (the cover above Doha, the profile below Shanghai) must already carry the
@@ -207,121 +185,20 @@ export function globeStageFillsScreen(scroll: number, g: OceanGeometry): boolean
   return scroll >= g.journeyStart + margin && scroll <= g.journeyStart + g.journeyTravel - margin;
 }
 
-type WaterValue = 'wash' | 'halo' | 'low' | 'background';
-interface StageTarget { style: CSSStyleDeclaration; props: [name: string, value: WaterValue][]; saved: string[] }
-/** The stage's own consumers while they carry the colour themselves; null while the root does. */
-let stageTargets: StageTarget[] | null = null;
-
-const waterValue = (kind: WaterValue) =>
-  kind === 'wash' ? wantWater : kind === 'low' ? wantLow : kind === 'halo' ? `rgba(${wantWater}, 0.82)` : `rgb(${wantWater})`;
-
-const findStageTargets = (): StageTarget[] | null => {
-  const runway = document.querySelector<HTMLElement>('[data-journey-runway]');
-  if (!runway) return null;
-  const targets: StageTarget[] = [
-    { style: runway.style, props: [['--abyss-wash', 'wash'], ['--abyss-halo', 'halo'], ['--abyss-wash-low', 'low']], saved: [] }
-  ];
-  const controls = document.querySelector<HTMLElement>('.fixed-top-controls');
-  if (controls) targets.push({ style: controls.style, props: [['--abyss-halo', 'halo']], saved: [] });
-  // The water behind the ocean's canvas: what shows if that canvas is ever lost
-  const painted = [document.documentElement, document.body, document.querySelector<HTMLElement>('.terminal-portfolio')];
-  for (const el of painted) if (el) targets.push({ style: el.style, props: [['background-color', 'background']], saved: [] });
-  for (const t of targets) t.saved = t.props.map(([name]) => t.style.getPropertyValue(name));
-  return targets;
-};
-const releaseStageTargets = () => {
-  if (!stageTargets) return;
-  for (const t of stageTargets) {
-    t.props.forEach(([name], i) => {
-      if (t.saved[i]) t.style.setProperty(name, t.saved[i]);
-      else t.style.removeProperty(name);
-    });
-  }
-  stageTargets = null;
-};
-
 const writeWater = (now: number) => {
   lastWaterWrite = now;
-  if (wantStageOnly) {
-    stageTargets ??= findStageTargets();
-    if (stageTargets) {
-      for (const t of stageTargets) for (const [name, kind] of t.props) t.style.setProperty(name, waterValue(kind));
-      lastWater = wantWater;
-      lastLow = wantLow;
-      return;
-    }
-  }
-  releaseStageTargets();
-  const root = document.documentElement.style;
-  if (wantWater !== rootWater) {
-    rootWater = wantWater;
-    root.setProperty('--ocean-background', `rgb(${wantWater})`);
-    root.setProperty('--abyss-wash', wantWater);
-    root.setProperty('--abyss-halo', `rgba(${wantWater}, 0.82)`);
-  }
-  if (wantLow !== rootLow) {
-    rootLow = wantLow;
-    root.setProperty('--abyss-wash-low', wantLow);
-  }
   lastWater = wantWater;
-  lastLow = wantLow;
-};
-/**
- * A Magnetic CV passage in flight (magneticCV.ts marks the arriving chapter, or the Globe's stage,
- * for exactly the length of the passage). Its clip-path wipe runs at display rate, and a root
- * write in the middle of it (a whole-document restyle, ~30 ms) is the passage's dropped frame. So
- * for that second the water is held as on the Globe's stage: the page behind the canvas and the
- * fixed chrome stay current, the copy's halo keeps the colour it had, and the root is brought up
- * to date as the passage lands (on the next call, or by `PASSAGE_SETTLE_MS` at the latest).
- */
-export const CV_PASSAGE_SELECTOR = '[data-cv-arrive], [data-globe-arrive]';
-export const cvPassageInFlight = () => typeof document !== 'undefined' && !!document.querySelector?.(CV_PASSAGE_SELECTOR);
-export const PASSAGE_SETTLE_MS = WATER_CSS_INTERVAL_MS;
-/** The caller's own stage flag at the last call: the settle check must not undo it. */
-let callerStageOnly = false;
-let settleTimer: ReturnType<typeof setTimeout> | 0 = 0;
-const settleAfterPassage = () => {
-  settleTimer = 0;
-  if (!stageTargets || callerStageOnly) return;
-  if (cvPassageInFlight()) { settleTimer = setTimeout(settleAfterPassage, PASSAGE_SETTLE_MS); return; }
-  if (waterTimer) { clearTimeout(waterTimer); waterTimer = 0; }
-  wantStageOnly = false;
-  writeWater(performance.now());
+  for (const el of [document.documentElement, document.body, document.querySelector<HTMLElement>('.terminal-portfolio')]) {
+    el?.style.setProperty('background-color', `rgb(${wantWater})`);
+  }
 };
 
-/**
- * The page's own water (body background, text halos, caption veils, the phone menu) takes the
- * colour of the ocean at the screen's centre, so nothing drawn on it reads as a grey patch.
- * The water deepens down the screen, so washes that sit low (the phone Globe caption's veil)
- * take `--abyss-wash-low`, the colour four fifths of the way down, `lowDepth`.
- * Called every drawn frame; the document is only restyled every WATER_CSS_INTERVAL_MS.
- * `stageOnly`: the Globe's pinned stage is all of the page that is on screen (see above). A
- * Magnetic CV passage in flight is treated the same way (see cvPassageInFlight).
- */
-export function applyWaterColor(depth: number, lowDepth = depth, stageOnly = false) {
+/** The page behind the ocean's canvas takes the colour of the water at the screen's centre. Called every drawn frame. */
+export function applyWaterColor(depth: number) {
   wantWater = css(waterAt(depth));
-  wantLow = css(waterAt(lowDepth));
-  callerStageOnly = stageOnly;
-  // The passage is only looked for when it matters: a write is due, or the root is being held
-  if (!stageOnly && (stageTargets || wantWater !== lastWater || wantLow !== lastLow) && cvPassageInFlight()) {
-    stageOnly = true;
-    if (!settleTimer) settleTimer = setTimeout(settleAfterPassage, PASSAGE_SETTLE_MS);
-  }
-  wantStageOnly = stageOnly;
+  if (wantWater === lastWater || waterTimer) return;
   const now = performance.now();
-  if (stageTargets && !stageOnly) {
-    // The stage has stopped being the whole screen: the rest of the page takes the colour now,
-    // not at the next interval, so no line of it is ever seen under an older halo
-    if (waterTimer) { clearTimeout(waterTimer); waterTimer = 0; }
-    writeWater(now);
-    return;
-  }
-  if (wantWater === lastWater && wantLow === lastLow) return;
-  if (waterWriteDue(now, lastWaterWrite)) {
-    if (waterTimer) { clearTimeout(waterTimer); waterTimer = 0; }
-    writeWater(now);
-  } else if (!waterTimer) {
-    // The trailing write: whatever colour the water has reached by then, even if it has stopped
-    waterTimer = setTimeout(() => { waterTimer = 0; writeWater(performance.now()); }, WATER_CSS_INTERVAL_MS - (now - lastWaterWrite));
-  }
+  if (waterWriteDue(now, lastWaterWrite)) writeWater(now);
+  // The trailing write: whatever colour the water has reached by then, even if it has stopped
+  else waterTimer = setTimeout(() => { waterTimer = 0; writeWater(performance.now()); }, WATER_CSS_INTERVAL_MS - (now - lastWaterWrite));
 }

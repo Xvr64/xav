@@ -7,6 +7,6 @@ export function parsePortfolioExperiments(search: string, development: boolean) 
   };
 }
 
-export const portfolioExperiments = (import.meta as { env?: { DEV?: boolean } }).env?.DEV
+export const portfolioExperiments = import.meta.env?.DEV
   ? parsePortfolioExperiments(typeof window === 'undefined' ? '' : window.location.search, true)
   : { asciiGlobe: false, cityConstellation: false };

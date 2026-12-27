@@ -144,7 +144,7 @@ export const JourneyGlobe: React.FC<JourneyGlobeProps> = React.memo(({ locations
     const ctx = offCanvas.getContext('2d', { alpha: true });
     if (!ctx) return;
     const diagnostics = mountGlobeDiagnostics(stage);
-    const paintAscii = (import.meta as any).env?.DEV && portfolioExperiments.asciiGlobe ? createAsciiGlobePainter() : null;
+    const paintAscii = import.meta.env?.DEV && portfolioExperiments.asciiGlobe ? createAsciiGlobePainter() : null;
 
     let prefersReduced =
       typeof window !== 'undefined' &&

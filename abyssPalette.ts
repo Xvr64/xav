@@ -223,9 +223,8 @@ export function releaseAbyssPalette() {
 }
 
 /**
- * The water's own colour (--ocean-background, and the --abyss-wash / --abyss-halo that text
- * washes, halos and caption veils take from it) now comes from the ASCII ocean's palette,
- * which follows the scroll through the whole document: see applyWaterColor in oceanWorld.ts.
+ * The water's own colour comes from the ASCII ocean's palette, which follows the scroll through
+ * the whole document: see applyWaterColor in oceanWorld.ts (--ocean-background is only its start).
  * The abyss level still sets the cursor.
  */
 export function applyAbyssWash(abyssLevel: number) {
@@ -242,9 +241,6 @@ export function buildAbyssCss(): string {
     ${ABYSS_RULE_ALPHAS.map((a) => `--rule-${a}: rgba(23, 23, 23, ${a / 100});`).join('\n    ')}
     ${ABYSS_FILLS.map((f) => `--fill-${f.name}: rgba(${f.light.join(', ')});`).join('\n    ')}
     --ocean-background: #99D6F1;
-    --abyss-halo: rgba(153, 214, 241, 0.85);
-    --abyss-wash: 153, 214, 241;
-    --abyss-wash-low: 153, 214, 241;
     --glass-bg: rgba(255, 255, 255, 0.28);
     --glass-chip-bg: rgba(255, 255, 255, 0.20);
     --glass-border: rgba(0, 0, 0, 0.10);
