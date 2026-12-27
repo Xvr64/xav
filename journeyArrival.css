@@ -71,7 +71,7 @@ html[data-arrival='open'] { overflow: hidden !important; }
   padding: clamp(22px, 4.2vh, 44px) var(--page-margin, 48px) clamp(28px, 7vh, 72px);
 }
 
-/* The masthead: the stage's first row, holding the one exit that needs no journey (the CV).
+/* The masthead: the stage's first row, holding the exits that need no journey (three sections, the CV).
    Present before anything is chosen. */
 .journey-masthead {
   grid-column: 1 / -1;
@@ -132,6 +132,7 @@ html[data-arrival='open'] { overflow: hidden !important; }
 }
 
 .journey-dek {
+  text-wrap: balance;
   grid-column: 1 / span 4;
   grid-row: 3;
   align-self: start;
@@ -352,12 +353,12 @@ html[data-arrival='open'] { overflow: hidden !important; }
 }
 .journey-arrival[data-phase='leaving'] .journey-item:has(.journey[data-active]) { animation-delay: 0.3s; }
 .journey-arrival[data-phase='leaving'] .journey-list[data-any-active] .journey:not([data-active]) { opacity: 0.62; }
-/* Arrival Contact shortcut exits in ~340ms and lands directly on #contact */
-.journey-arrival[data-phase='leaving'][data-contact-jump] {
+/* A masthead shortcut exits in ~340ms and lands directly on its section */
+.journey-arrival[data-phase='leaving'][data-jump] {
   animation: journey-arrival-out 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.journey-arrival[data-phase='leaving'][data-contact-jump] .journey-stage > *:not(.journey-list),
-.journey-arrival[data-phase='leaving'][data-contact-jump] .journey-item {
+.journey-arrival[data-phase='leaving'][data-jump] .journey-stage > *:not(.journey-list),
+.journey-arrival[data-phase='leaving'][data-jump] .journey-item {
   animation: journey-recede 0.26s cubic-bezier(0.4, 0, 1, 1) both;
   animation-delay: 0s;
 }
@@ -404,7 +405,9 @@ html[data-handoff] .creation-scroll-hint { opacity: 0 !important; }
     margin: clamp(56px, 13vh, 120px) 0 18px;
     font-size: clamp(48px, 14.5vw, 76px);
   }
-  .journey-masthead { grid-column: 1; align-items: flex-start; }
+  /* The signature on its own line, the ways out under it */
+  .journey-masthead { grid-column: 1; flex-wrap: wrap; gap: 14px 22px; }
+  .journey-masthead > :first-child { flex-basis: 100%; }
   .journey-dek { grid-column: 1; grid-row: 3; padding-top: 0; font-size: 19px; }
   .journey-list { grid-column: 1; grid-row: 4; margin-top: clamp(32px, 6vh, 56px); }
   .journey {
@@ -446,154 +449,4 @@ html[data-handoff] .creation-scroll-hint { opacity: 0 !important; }
   .journey::before { transition: none; }
   .journey[data-active] .journey-name,
   .journey[data-active] .journey-line { transform: none; }
-}
-
-/* ============================================================================
-   FIXED CORNER & MOBILE CHAPTER NAVIGATION (<=1100px)
-   Touch targets >=44×44px across all corner controls; zero-chrome Index trigger
-   and translucent abyss chapter overlay when the desktop depth gauge is hidden.
-   ============================================================================ */
-.fixed-top-controls > .decode-sound-toggle,
-.fixed-top-controls > .fixed-cv-link,
-.fixed-top-controls > .mobile-chapters-trigger {
-  min-height: 44px;
-  min-width: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-
-.mobile-chapters-trigger {
-  margin: 0;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  letter-spacing: 0.01em;
-  text-decoration: none;
-  /* The sound icon's resting tone: the dimmer secondary nav voice, >= 4.5:1 on the darkest water. */
-  color: var(--ink-52595E, var(--ink-muted));
-  opacity: 0.82;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: opacity 160ms ease;
-}
-.mobile-chapters-trigger:hover,
-.mobile-chapters-trigger[aria-expanded='true'] {
-  opacity: 1;
-}
-.mobile-chapters-trigger:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 4px;
-}
-@media (min-width: 1101px) {
-  .mobile-chapters-trigger {
-    display: none !important;
-  }
-}
-
-.mobile-chapters-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1500;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: max(22px, env(safe-area-inset-top)) var(--page-margin, 24px) max(36px, env(safe-area-inset-bottom));
-  background: rgba(1, 5, 14, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: #e8f0f4;
-  animation: mobile-chapters-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-@keyframes mobile-chapters-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.mobile-chapters-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.mobile-chapters-kicker {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: rgba(232, 240, 244, 0.58);
-}
-.mobile-chapters-close {
-  min-height: 44px;
-  min-width: 44px;
-  margin: 0;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  letter-spacing: 0.01em;
-  color: rgba(232, 240, 244, 0.78);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.mobile-chapters-close:hover {
-  color: #ffffff;
-}
-.mobile-chapters-close:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 4px;
-}
-.mobile-chapters-list {
-  list-style: none;
-  margin: auto 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mobile-chapters-link {
-  min-height: 48px;
-  display: flex;
-  align-items: baseline;
-  gap: 18px;
-  padding: 6px 0;
-  text-decoration: none;
-  color: rgba(232, 240, 244, 0.72);
-  font-family: var(--font-display);
-  font-weight: 300;
-  font-variation-settings: 'opsz' 48;
-  font-size: clamp(28px, 7.2vw, 38px);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-  transition: color 160ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.mobile-chapters-link:hover,
-.mobile-chapters-link[aria-current='location'] {
-  color: #ffffff;
-  transform: translateX(6px);
-}
-.mobile-chapters-link:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 4px;
-}
-.mobile-chapters-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: rgba(150, 214, 204, 0.72);
-  min-width: 28px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .mobile-chapters-overlay { animation: none; }
-  .mobile-chapters-link { transition: none; }
-  .mobile-chapters-link:hover,
-  .mobile-chapters-link[aria-current='location'] { transform: none; }
-  /* The corner rule above sets display at higher specificity than terminal.css's reduced-motion
-     hide: no decoding motion, so there is nothing for the decoding sound to accompany. */
-  .fixed-top-controls > .decode-sound-toggle { display: none; }
-}
-@media print {
-  .fixed-top-controls > .decode-sound-toggle { display: none !important; }
 }

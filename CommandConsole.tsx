@@ -41,7 +41,9 @@ export interface CommandItem {
   navigates?: boolean;
   /** Draws a filling progress bar under the answer before the action runs (a download). */
   progress?: boolean;
-  run: () => void;
+  /** Printed instead of `response` when `run` resolves to false. */
+  failure?: string;
+  run: () => void | Promise<boolean>;
 }
 
 interface HistoryEntry {
@@ -56,8 +58,9 @@ export interface CommandConsoleProps {
   onOpen: () => void;
   onClose: () => void;
   onDownloadCv: () => void;
-  onCopyEmail: () => void;
-  onCopyPhone: () => void;
+  /** Resolve to whether the clipboard took the text. */
+  onCopyEmail: () => Promise<boolean>;
+  onCopyPhone: () => Promise<boolean>;
 }
 
 /** The whole typed command takes at most this long, whatever its length. */
@@ -138,7 +141,8 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
         if (root.hasAttribute('data-arrival') || root.hasAttribute('data-creation')) return;
         e.preventDefault();
         if (open) onClose();
-        else onOpen();
+        // One modal at a time: not over the CV preview or an open photograph
+        else if (!document.querySelector('[aria-modal="true"]')) onOpen();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -204,18 +208,24 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
       label: string,
       response: string,
       timing: CommandItem['timing'],
-      run: () => void
+      run: CommandItem['run']
     ): CommandItem => ({ id, group: 'Actions', mode: 'Cmdlet', name, command: name, label, response, timing, run });
     const actions = [
       {
         ...action('cv-download', 'Get-CV', 'Download the CV (PDF)', 'Downloading Engl CV Xavier Hery.pdf', 'after', onDownloadCv),
         progress: true
       },
-      action('copy-email', 'Copy-Email', CV_DATA.email, `Copied ${CV_DATA.email} to the clipboard.`, 'click', onCopyEmail),
-      action('copy-phone', 'Copy-Phone', CV_DATA.phone, `Copied ${CV_DATA.phone} to the clipboard.`, 'click', onCopyPhone),
-      action('linkedin', 'Start-LinkedIn', CV_DATA.linkedinDisplay, `Opening ${CV_DATA.linkedinDisplay} in a new tab...`, 'after', () =>
-        window.open(CV_DATA.linkedin, '_blank', 'noopener,noreferrer')
-      ),
+      {
+        ...action('copy-email', 'Copy-Email', CV_DATA.email, `Copied ${CV_DATA.email} to the clipboard.`, 'click', onCopyEmail),
+        failure: `Clipboard access was refused. The address is ${CV_DATA.email}`
+      },
+      {
+        ...action('copy-phone', 'Copy-Phone', CV_DATA.phone, `Copied ${CV_DATA.phone} to the clipboard.`, 'click', onCopyPhone),
+        failure: `Clipboard access was refused. The number is ${CV_DATA.phone}`
+      },
+      action('linkedin', 'Start-LinkedIn', CV_DATA.linkedinDisplay, `Opening ${CV_DATA.linkedinDisplay} in a new tab...`, 'after', () => {
+        window.open(CV_DATA.linkedin, '_blank', 'noopener,noreferrer');
+      }),
       action(
         'sound',
         soundOn ? 'Set-Sound -Off' : 'Set-Sound -On',
@@ -255,7 +265,7 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
   const busy = autoTyped !== null;
   const execute = (item: CommandItem | undefined) => {
     if (!item || busy) return;
-    if (item.timing === 'click') item.run();
+    const outcome = item.timing === 'click' ? item.run() : undefined;
 
     // Type the command, carrying on from what the reader already typed when it is a prefix.
     const command = item.command;
@@ -269,7 +279,10 @@ export const CommandConsole: React.FC<CommandConsoleProps> = ({
     // Enter: the line is committed, the shell answers, a fresh prompt waits.
     const answeredAt = typedAt + (reduce ? 0 : ENTER_MS);
     later(() => {
-      setHistory((h) => [...h, { command, response: item.response, progress: item.progress ? 0 : undefined }]);
+      const answer = (response: string) =>
+        setHistory((h) => [...h, { command, response, progress: item.progress ? 0 : undefined }]);
+      if (outcome) void outcome.then((ok) => answer(ok ? item.response : item.failure ?? item.response));
+      else answer(item.response);
       setAutoTyped('');
     }, answeredAt);
 
