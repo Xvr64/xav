@@ -29,7 +29,6 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [
   Math.round(a[1] + (b[1] - a[1]) * t),
   Math.round(a[2] + (b[2] - a[2]) * t)
 ];
-const rgba = (c: RGB, a: number) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.round(a * 1000) / 1000})`;
 
 export type LanternLook = {
   core: RGB;

@@ -162,6 +162,18 @@ export function sequenceTarget(st: CinematicStops, y: number, dir: -1 | 1): numb
   return y > st.y[st.earth] + 2 ? st.earth : y > st.y[0] + 2 ? 0 : null;
 }
 
+/** One stretch of the film in motion between two stops. */
+interface Play {
+  time: number;
+  target: number;
+  direction: -1 | 1;
+  rate: number;
+  last: number;
+  lo: number;
+  hi: number;
+  entryY: number;
+}
+
 export function mountCinematicScroll(
   stops: () => CinematicStops | null,
   onLockY?: (y: number | null, playing?: boolean) => void,
@@ -169,16 +181,7 @@ export function mountCinematicScroll(
 ): CinematicScroll {
   let gestures = createWheelGestures();
   let raf = 0;
-  let play: {
-    time: number;
-    target: number;
-    direction: -1 | 1;
-    rate: number;
-    last: number;
-    lo: number;
-    hi: number;
-    entryY: number;
-  } | null = null;
+  let play: Play | null = null;
   let lastWheel = -Infinity;
   let wheelLocked = false;
   let entryGesture: -1 | 0 | 1 = 0;
@@ -694,7 +697,9 @@ export function mountCinematicScroll(
         native = null;
         scrollTo(last);
         goTo(st.earth);
-        if (play) play.entryY = Math.max(play.entryY, prevY);
+        // goTo has just set it; the compiler still sees the null it was checked for above
+        const started = play as Play | null;
+        if (started) started.entryY = Math.max(started.entryY, prevY);
       }
     }
   };

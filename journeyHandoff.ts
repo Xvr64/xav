@@ -69,7 +69,7 @@ export function beginHandoff(journey: JourneyId, now = performance.now()) {
   trace.startedAt = handoff.startedAt;
   trace.revealAt = 0;
   // Dev QA: the browser checks read the handoff's own timestamps
-  if ((import.meta as any).env?.DEV && typeof window !== 'undefined') (window as any).__handoff = trace;
+  if (import.meta.env?.DEV && typeof window !== 'undefined') window.__handoff = trace;
 }
 /** The last handoff's timestamps, kept after it ends (QA). */
 export const trace = { startedAt: 0, revealAt: 0 };

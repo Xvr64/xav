@@ -142,7 +142,7 @@ export function decodeChars(
 }
 
 /** White until the globe starts; black after its complete scroll sequence. */
-export function waterShade(y: number, start: number, travel: number, viewport: number) {
+export function waterShade(y: number, start: number, travel: number) {
   if (!Number.isFinite(start) || y <= start) return 255;
   const progress = progressBetween(y, start, travel);
   return Math.round(255 * (1 - progress ** 1.5));

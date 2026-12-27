@@ -41,8 +41,6 @@ export const HERO_EASE_TO = 84;
 /** Backwards-compatible aliases for legacy imports. */
 export const COSMIC_ACCELERATED_SPEED = INTRO_FAST_SPEED;
 export const ARRIVAL_NATURAL_SPEED = ARRIVAL_SPEED;
-export const PLAYBACK_SPEED = INTRO_FAST_SPEED;
-export const REVERSE_PLAYBACK_SPEED = INTRO_FAST_SPEED;
 
 /** Exponential rate easing time constant (seconds) for silky-smooth direction and speed blends. */
 export const RATE_SMOOTH_TIME = 0.18;
@@ -238,7 +236,7 @@ export function creationLookahead(span = 0.08) {
 
 export function shouldPlayCreation() {
   if (typeof window === 'undefined') return false;
-  if ((import.meta as any).env?.DEV && new URLSearchParams(location.search).has('creationqa')) return true;
+  if (import.meta.env?.DEV && new URLSearchParams(location.search).has('creationqa')) return true;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || location.hash || scrollY > 20) return false;
   if (performance.getEntriesByType('navigation').some(e => (e as PerformanceNavigationTiming).type === 'back_forward')) return false;
   try { return sessionStorage.getItem(INTRO_STORAGE_KEY) !== '1'; } catch { return true; }
@@ -316,7 +314,7 @@ export function setCreationJourney(id: JourneyId) {
  * Scroll direction controls the timeline playback direction at a strictly fixed speed.
  * Repeated scrolls in the current direction do not alter speed, restart, skip or queue.
  */
-export function triggerCreationGesture(dir: 1 | -1, source: 'wheel' | 'touch' | 'key' = 'wheel') {
+export function triggerCreationGesture(dir: 1 | -1, _source: 'wheel' | 'touch' | 'key' = 'wheel') {
   if (!creation.active || !creation.ready) return;
   if (dir > 0) {
     if (creation.state === 'PLAYING_FORWARD' && !creation.paused) return;
@@ -335,9 +333,9 @@ export function triggerCreationGesture(dir: 1 | -1, source: 'wheel' | 'touch' | 
 }
 
 /** Backwards-compatible helper for QA tools and raw deltas. */
-export function scrubCreation(deltaPx: number, nowMs = 0, source: 'wheel' | 'touch' | 'key' = 'wheel') {
+export function scrubCreation(deltaPx: number) {
   if (!Number.isFinite(deltaPx) || deltaPx === 0) return;
-  triggerCreationGesture(Math.sign(deltaPx) as 1 | -1, source);
+  triggerCreationGesture(Math.sign(deltaPx) as 1 | -1);
 }
 
 /**

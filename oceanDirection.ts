@@ -5,9 +5,6 @@
  */
 import type { HeroRect } from './heroCurrent';
 
-/** Whale tile strength in open water, beside a line of text, and right behind it (or behind the
- * Globe): low enough behind the copy that a passing whale never competes with a line it crosses. */
-export const READING_WHALE_ALPHA = [1, 0.5, 0.16];
 /**
  * How far the whales step back while a section holds them in the deep water. On the pale surface
  * they are engraved in a blue close to the water's own and sit quietly behind the type; on the

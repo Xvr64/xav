@@ -139,9 +139,6 @@ export function spineAlongLane(
 /** Swim stroke phase (radians): tail beats advance with distance swum, so they stop with the scroll */
 export const strokeAt = (i: number, travel: number) => WHALES[i].phase + headY(i, travel) * WHALES[i].beat * Math.PI * 2;
 
-/** Trails begin where the whales were as the tracking begins */
-export const TRAIL_FROM = travelAt(0.12);
-
 // ---------------------------------------------------------------------------------------------
 // The planet and the route
 // ---------------------------------------------------------------------------------------------
@@ -417,12 +414,6 @@ export function migrationAt(scrollY: number, top: number, height: number, viewpo
 // ---------------------------------------------------------------------------------------------
 
 /**
- * How rough the sea is at a latitude: 0 in the subtropics, 1 in the Roaring Forties, which the
- * route crosses south of the Cape. The swell changes with where the whales are, not with time.
- */
-export const seaStateAt = (latDeg: number) => ease(-latDeg, 25, 35);
-
-/**
  * The slow part of the sea at a point (route coordinates): how strongly the long swell groups
  * the ripples into bands (0.36..1), and how far the current bends their crests (radians).
  * Smooth over many cells, so a renderer may sample it sparsely and interpolate.
@@ -462,15 +453,6 @@ const baseScratch: [number, number] = [0, 0];
 export function swellAt(X: number, Y: number, p: number, fine: number, storm = 0): number {
   seaBaseAt(X, Y, p, baseScratch);
   return crestsAt(X, Y, p, fine, storm, baseScratch[0], baseScratch[1]);
-}
-
-/**
- * The water's depth variations, 0..1: broad patches where the sea reads denser or more open.
- * Fixed in the water, so they pass beneath the whales as they swim.
- */
-export function densityAt(X: number, Y: number): number {
-  const v = 0.6 * Math.sin(0.7 * X + 0.38 * Y + 0.6) * Math.sin(0.3 * X - 0.52 * Y + 2.1) + 0.4 * Math.sin(0.27 * Y + 0.2 * X + 0.9);
-  return 0.5 + 0.5 * v;
 }
 
 /**

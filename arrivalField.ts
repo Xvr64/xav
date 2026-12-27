@@ -177,7 +177,7 @@ export function mountArrivalField(canvas: HTMLCanvasElement): ArrivalField {
     order = new Int32Array(n);
     layout = skyLayout(view.w, view.h);
     stars = buildSky(view.w, view.h);
-    constellation = (import.meta as any).env?.DEV && portfolioExperiments.cityConstellation ? buildCityConstellation(view.w, view.h) : [];
+    constellation = import.meta.env?.DEV && portfolioExperiments.cityConstellation ? buildCityConstellation(view.w, view.h) : [];
     // What does not move is worked out once: the band's dust and the galaxy's stellar grain
     dust = new Float32Array(n);
     dustGlyph = new Uint16Array(n);
@@ -462,7 +462,7 @@ export function mountArrivalField(canvas: HTMLCanvasElement): ArrivalField {
   document.addEventListener('visibilitychange', onVisibility);
   // The glyphs' metrics change once the typeface arrives
   // Dev QA: fire a meteor now (the browser checks film it)
-  if ((import.meta as any).env?.DEV) (window as any).__arrivalSky = { meteor: () => { meteors.length = 0; meteors.push(spawnOpen(performance.now())); schedule(); const { born, ...m } = meteors[0]; return m; },
+  if (import.meta.env?.DEV) window.__arrivalSky = { meteor: () => { meteors.length = 0; meteors.push(spawnOpen(performance.now())); schedule(); const { born, ...m } = meteors[0]; return m; },
     /** ms per frame of the sky alone, averaged */
     bench: (n = 60) => { const t0 = performance.now(); for (let i = 0; i < n; i++) render(t0 + i * 33, 1); return (performance.now() - t0) / n; } };
   document.fonts?.load?.(`400 14px ${FONT}`, '.˙·:+*¯-_/\\|').then(() => { if (!disposed) resize(); }, () => {});
