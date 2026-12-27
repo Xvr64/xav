@@ -51,16 +51,8 @@ const STILL = 2 * STEP + 0.04;
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const still = () => motion.matches;
-/** The still picture has nothing to hear, so it does not offer to be heard. Its line keeps its place: nothing below moves. */
-const offer = () => {
-  const line = document.querySelector<HTMLElement>('.interest-sound');
-  if (line) line.style.visibility = still() ? 'hidden' : '';
-};
-offer();
-motion.addEventListener('change', () => {
-  offer();
-  if (still() && decodeSoundEnabled()) disableDecodeSound();
-});
+// The still picture has nothing to hear: its control is not offered (terminal.css), and a sound that is on stops
+motion.addEventListener('change', () => { if (still() && decodeSoundEnabled()) disableDecodeSound(); });
 
 // --- The drummer ---------------------------------------------------------------------------------
 

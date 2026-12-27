@@ -921,6 +921,8 @@ body {
 .moment-control--hidden:focus-visible { position: fixed; z-index: 20; right: var(--space-m); bottom: var(--space-s); }
 .interest-sound:not(:has(button)) { display: none; }
 .interest-sound > * { grid-column: c / end; justify-self: start; }
+/* The still picture has nothing to hear. The line keeps its place, so nothing below it moves */
+@media (prefers-reduced-motion: reduce) { .interest-sound { visibility: hidden; } }
 .text-control--bare:hover {
   border-color: transparent;
   text-decoration-color: currentColor;
