@@ -910,8 +910,9 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
 }
-/* Between two chapters' copy: at the foot of its own, clear of the title and the entries */
-.moment-control--hidden:focus-visible { position: absolute; right: 0; bottom: 0; }
+/* At the foot of the screen, clear of the title and the entries: the browser never has to scroll
+   to show it, so a chapter taller than the screen stays where it is read */
+.moment-control--hidden:focus-visible { position: fixed; z-index: 20; right: var(--space-m); bottom: var(--space-s); }
 .interest-sound:not(:has(button)) { display: none; }
 .interest-sound > * { grid-column: c / end; justify-self: start; }
 .text-control--bare:hover {

@@ -11,7 +11,7 @@ const compiled = ts.transpileModule(fs.readFileSync(new URL('./momentHost.ts', i
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText;
 
-function host(on = { skin: true, breach: true, instrument: true }, magneticCV = true) {
+function host(on = { skin: true, breach: true, instrument: true }, magneticCV = true, broken = false) {
   const asked = [], scenes = [];
   const exports = {};
   publishChapter(null, false, null);
@@ -19,7 +19,7 @@ function host(on = { skin: true, breach: true, instrument: true }, magneticCV = 
     exports, Promise, console: { error() {} }, Element: FakeElement,
     fetchMoment: async (name) => {
       asked.push(name);
-      return { arrive: (h) => { const s = { name, left: 0, hold: false, h, leave() { s.left++; }, holding: () => s.hold }; scenes.push(s); return s; } };
+      return { arrive: (h) => { if (broken) throw new Error('arriving'); const s = { name, left: 0, hold: false, h, leave() { s.left++; }, holding: () => s.hold }; scenes.push(s); return s; } };
     },
     require: (name) => name === './moments' ? { moments: on } : { apart, chapter, gestureClaims, magneticCV }
   });
@@ -131,4 +131,14 @@ test('the tail of a claimed wheel stream drains: letting go of it changes no cha
   };
   assert.equal(stream(0), 1, 'unclaimed, the same stream changes one chapter');
   assert.equal(stream(15), 0);
+});
+
+test('a moment that cannot start offers no control', async () => {
+  const h = host(undefined, true, true);
+  assert.equal(h.momentPlays('breach'), true);
+  publishChapter('contact', true, null);
+  await settle(); await settle();
+  assert.equal(h.momentScene('breach'), null);
+  assert.equal(h.momentPlays('breach'), false);
+  h.stop();
 });

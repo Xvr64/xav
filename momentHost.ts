@@ -71,7 +71,7 @@ export function mountMoments(): () => void {
   const sync = () => {
     for (const m of on) {
       const scene = live[m];
-      if (scene && !here(m) && !scene.holding?.()) {
+      if (scene && !here(m) && !apart(() => scene.holding?.() ?? false, false)) {
         delete live[m];
         leave(scene);
         changed();
@@ -84,7 +84,7 @@ export function mountMoments(): () => void {
         lost.delete(m);
         live[m] = module.arrive({ changed: () => { sync(); changed(); } });
         changed();
-      }, (error) => { console.error('[moments]', error); lost.add(m); changed(); });
+      }).catch((error) => { console.error('[moments]', error); lost.add(m); changed(); });
     }
   };
   gestureClaims.add(keys);
