@@ -2,7 +2,7 @@
  * THE SCORE of the water at Interests: where a light stands is when it sounds and what it says. A
  * wave leaves the whale's flukes on every downstroke; how far a light is from them is its step in
  * the turn, how high it stands is its voice and its note. Everything here is pure (time is passed
- * in): oceanInstrument.ts plays it, plankton.ts draws it, decodeAudio.ts gives it its voices.
+ * in): oceanInstrument.ts plays it, plankton.ts draws it, waterVoices.ts gives it its voices.
  */
 
 import { CELL_H, CELL_W, cellHash } from './planktonLife.ts';

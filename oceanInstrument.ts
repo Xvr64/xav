@@ -6,13 +6,13 @@
  * light there; a tap on a light takes it back.
  *
  * It reads with the sound off. What is heard is only what the visitor has turned on, here or in the
- * Menu, through the page's one sound switch (decodeAudio.ts). Nothing here has a canvas or a loop:
- * the lights and the wave are guests in the plankton's (plankton.ts), the whale is posed in the
- * whales' own frame (whaleCrew.ts), and both, like the notes, are read off one clock.
+ * Menu, through the page's one sound switch (waterVoices.ts, decodeAudio.ts). Nothing here has a
+ * canvas or a loop: the lights and the wave are guests in the plankton's (plankton.ts), the whale is
+ * posed in the whales' own frame (whaleCrew.ts), and both, like the notes, are read off one clock.
  */
 import type { MomentScene } from './momentHost';
 import { ambientCamera } from './ambientWhaleScene';
-import { decodeSoundEnabled, disableDecodeSound, enableDecodeSound, onDecodeSoundChange, playWaterVoice, soundClock, stopWaterVoices } from './decodeAudio';
+import { decodeSoundEnabled, disableDecodeSound, enableDecodeSound, onDecodeSoundChange } from './decodeAudio';
 import {
   LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TAP_ENOUGH, TRAIL, TURN, astray, createScheduler, flashAt, glowIn, holdWay, lastsFor, pitchOf,
   plankters, rungAt, rungForStep, settle, sinceStep, spotFor, strokeAt, swimOn, tune, turnAlong, turnOfStroke, voiceOf, waterFor, waveAt,
@@ -26,6 +26,7 @@ import { isOpenWaterClick } from './sonarPing';
 import { articulate, blendArticulation, orientWhale, qRotate, skinFrames, vNorm } from './whale3dPose';
 import type { V3 } from './whale3dAnatomy';
 import { whaleCrew, type WhaleCrew, type WhaleFrame } from './whaleCrew';
+import { playWaterVoice, soundClock, stopWaterVoices } from './waterVoices';
 import { openWater } from './whaleEye';
 
 /** A light in the water: where it stands (CSS px in the chapter's screen), and when it plays what. */

@@ -254,112 +254,13 @@ export function playSonarPing() {
   tone(0.42, 1040, 0.1, 1.1);
 }
 
-// --- The water's three voices (oceanInstrument.ts) -----------------------------------------------
+// --- What else plays through it (waterVoices.ts) --------------------------------------------------
 
-/** Notes of the water sounding or about to at once; extra ones are dropped, never stacked. */
-export const MAX_WATER_VOICES = 8;
-/** And of those, the long calls: they must leave room for the rhythm. */
-const MAX_CALLS = 3;
-/** Everything the water plays comes through water: it takes the edge off, and more of it from the low voices. */
-const WATER_CUTOFF: Record<WaterVoice, number> = { drum: 640, click: 3200, call: 1500 };
-/** How long each rings, seconds. */
-const WATER_LENGTH: Record<WaterVoice, number> = { drum: 0.42, click: 0.09, call: 1.5 };
-
-export type WaterVoice = 'drum' | 'click' | 'call';
-const waterNotes = new Set<{ kind: WaterVoice; stop(): void }>();
-
-/**
- * The sound's own clock, or null while nothing can be heard: `time` is where the audio graph is,
- * `lag` how much later what it plays reaches the ear.
- */
-export function soundClock(): { time: number; lag: number } | null {
-  const e = engine;
-  if (!enabled || !e || e.ctx.state !== 'running') return null;
-  return { time: e.ctx.currentTime, lag: Math.min(0.3, e.ctx.outputLatency || e.ctx.baseLatency || 0) };
-}
-
-/**
- * One note of the water at `at` on that clock (a moment ahead; at once if that has just passed).
- * Through the same master as the keyboard ticks, so the one sound switch governs it; every note is
- * kept until it ends, so that switch, a hidden tab or leaving the chapter can take it back.
- */
-export function playWaterVoice(kind: WaterVoice, freq: number, at: number, level = 1): boolean {
-  const e = engine;
-  if (!enabled || !e || e.ctx.state !== 'running' || waterNotes.size >= MAX_WATER_VOICES) return false;
-  if (kind === 'call' && [...waterNotes].filter((n) => n.kind === 'call').length >= MAX_CALLS) return false;
-  const { ctx } = e;
-  const start = Math.max(ctx.currentTime, at), end = start + WATER_LENGTH[kind];
-  const water = ctx.createBiquadFilter();
-  water.type = 'lowpass';
-  water.frequency.value = WATER_CUTOFF[kind];
-  water.Q.value = 0.6;
-  const out = ctx.createGain();
-  water.connect(out).connect(e.master);
-  const sources: AudioScheduledSourceNode[] = [];
-  const tone = (type: OscillatorType, peak: number, attack: number, pitch: (p: AudioParam) => void) => {
-    const osc = ctx.createOscillator(), gain = ctx.createGain();
-    osc.type = type;
-    pitch(osc.frequency);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak * level, start + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    osc.connect(gain).connect(water);
-    osc.start(start);
-    osc.stop(end + 0.02);
-    sources.push(osc);
-  };
-  if (kind === 'drum') {
-    // A skin struck under water: the note falls into place, and its octave is what a phone can play
-    const fall = (to: number) => (p: AudioParam) => { p.setValueAtTime(to * 2.4, start); p.exponentialRampToValueAtTime(to, start + 0.07); };
-    tone('sine', 1.7, 0.004, fall(freq));
-    tone('triangle', 0.55, 0.004, fall(freq * 2));
-  } else if (kind === 'click') {
-    // The page's own keyboard tick, with a note in it
-    const tick = ctx.createBufferSource(), soft = ctx.createGain();
-    tick.buffer = e.buffers[Math.round(freq) % VARIANTS];
-    soft.gain.value = 0.5 * level;
-    tick.connect(soft).connect(water);
-    tick.start(start);
-    sources.push(tick);
-    tone('triangle', 0.42, 0.003, (p) => p.setValueAtTime(freq, start));
-  } else {
-    // A whale far off: it rises into the note, holds it, and lets it sink
-    const bend = (k: number) => (p: AudioParam) => {
-      p.setValueAtTime(freq * k * 0.9, start);
-      p.exponentialRampToValueAtTime(freq * k * 1.012, start + 0.24);
-      p.exponentialRampToValueAtTime(freq * k, start + 0.6);
-      p.exponentialRampToValueAtTime(freq * k * 0.86, end);
-    };
-    tone('sine', 0.55, 0.14, bend(1));
-    tone('sine', 0.13, 0.2, bend(2.004));
-  }
-  let left = sources.length;
-  const note = {
-    kind,
-    stop() {
-      if (!waterNotes.delete(note)) return;
-      // Let go in a hundredth of a second: silence at once, without a click of its own
-      const now = ctx.currentTime;
-      out.gain.cancelScheduledValues(now);
-      out.gain.setTargetAtTime(0, now, 0.004);
-      for (const s of sources) { try { s.stop(now + 0.03); } catch { /* it has already ended */ } }
-    }
-  };
-  for (const s of sources) s.onended = () => {
-    s.disconnect();
-    if (--left > 0) return;
-    waterNotes.delete(note);
-    water.disconnect();
-    out.disconnect();
-  };
-  waterNotes.add(note);
-  return true;
-}
-
-/** Take back every note of the water, playing or still to come. */
-export function stopWaterVoices() {
-  for (const note of [...waterNotes]) note.stop();
-}
+/** The engine while it can be heard, for voices that load with their own chapter; null otherwise. */
+export const soundingEngine = (): Pick<Engine, 'ctx' | 'master' | 'buffers'> | null =>
+  enabled && engine?.ctx.state === 'running' ? engine : null;
+/** Takes back what those voices still have to play: called when the sound goes off, the page is hidden or the engine is closed. */
+export const guestVoices: { stop: (() => void) | null } = { stop: null };
 
 export function onDecodeSoundChange(listener: (on: boolean) => void) {
   listeners.add(listener);
@@ -396,7 +297,7 @@ export function disableDecodeSound() {
   const e = engine;
   if (!e) return;
   // A suspended context keeps what was scheduled and would play it on its way back
-  stopWaterVoices();
+  guestVoices.stop?.();
   e.master.gain.cancelScheduledValues(e.ctx.currentTime);
   e.master.gain.setValueAtTime(0, e.ctx.currentTime);
   e.ctx.suspend().catch(() => undefined);
@@ -406,7 +307,7 @@ export function disableDecodeSound() {
 export function syncDecodeSoundVisibility(hidden: boolean) {
   const e = engine;
   if (!e) return;
-  if (hidden) { stopWaterVoices(); e.ctx.suspend().catch(() => undefined); }
+  if (hidden) { guestVoices.stop?.(); e.ctx.suspend().catch(() => undefined); }
   else if (enabled) {
     e.ctx.resume().then(
       () => {
@@ -435,7 +336,7 @@ export function setSoundDepth(depth: number) {
 export function disposeDecodeSound() {
   enabled = false;
   gate.reset();
-  stopWaterVoices();
+  guestVoices.stop?.();
   const e = engine;
   engine = null;
   if (e) e.ctx.close().catch(() => undefined);
