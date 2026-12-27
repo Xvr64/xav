@@ -22,6 +22,7 @@ import { registerFilm } from './moments';
 import { fixedCopy, readingZones, whaleStage } from './oceanDirection';
 import { GLYPH, TONE, joinPlankton, refreshGuests, type AddLight, type PlanktonGuest } from './plankton';
 import { cellHash } from './planktonLife';
+import { seaFilm } from './seaFilm';
 import { isOpenWaterClick } from './sonarPing';
 import { articulate, blendArticulation, orientWhale, qRotate, skinFrames, vNorm } from './whale3dPose';
 import type { V3 } from './whale3dAnatomy';
@@ -65,7 +66,7 @@ const POSE = {
   narrow: { length: 520, nose: [-0.3, -0.92, -0.26] as V3, back: [0.55, 0.05, 0.83] as V3, depth: -0.1 }
 };
 const drummer = (() => {
-  let want = 0, amount = 0, water: Water | null = null, top = 0, cut = false;
+  let want = 0, amount = 0, water: Water | null = null, top = 0, scroll = 0, cut = false;
   let tail: Tail | null = null, way: Way | null = null, swum = 0, drawn = 0;
   const done = () => { whaleCrew.delete(crew); tail = way = null; };
   let beat: () => number = () => 0;
@@ -76,6 +77,10 @@ const drummer = (() => {
     step({ ascii, whales, seconds: clock, dt, width, height, reduced }: WhaleFrame) {
       const w = whales[0];
       if (!w?.visible || !water) { if (!want) { amount = 0; done(); } return; }
+      // A film takes the whale from the pose it was last drawn in, and has it to itself from there
+      if (!want && seaFilm.active) { amount = 0; done(); return; }
+      // Going, it swims off from where it was on screen: the page can be a chapter away in one frame (Back)
+      if (want) scroll = scrollY;
       const cutNow = reduced || cut, free = w.articulation;
       amount = cutNow ? want : clamp01(amount + (want ? dt / 2.8 : -dt / 1.1));
       if (met) {
@@ -107,7 +112,7 @@ const drummer = (() => {
       const reach = qRotate(quaternion, [rest[root] * scale, rest[root + 1] * scale, rest[root + 2] * scale]);
       const at: V3 = [
         ((water.x / width) * 2 - 1) * camera.halfW * far - reach[0],
-        (1 - ((water.y + top - scrollY) / height) * 2) * camera.halfH * far - reach[1],
+        (1 - ((water.y + top - scroll) / height) * 2) * camera.halfH * far - reach[1],
         z - reach[2]
       ];
       w.position = w.position.map((v, i) => v + (at[i] - v) * (i === out ? clear : k)) as V3;
@@ -349,8 +354,10 @@ export function arrive(host: { changed(): void }): MomentScene {
   let gone = joinPlankton(guest);
   const joined = !!gone;
   if (joined) drummer.beat(water, top, beat, meet);
-  page?.addEventListener('pointerdown', onDown as EventListener, { passive: true });
-  page?.addEventListener('click', onClick as EventListener);
+  // The water goes on past the page's column on a wide screen. The column listens for itself too: iOS
+  // sends no click for plain water to the document alone (one that has been answered is not answered twice)
+  const waters = [page, document];
+  for (const w of waters) { w?.addEventListener('pointerdown', onDown as EventListener, { passive: true }); w?.addEventListener('click', onClick as EventListener); }
   document.addEventListener('focusout', onBlur);
   document.addEventListener('visibilitychange', onHide);
   addEventListener('resize', onResize);
@@ -370,8 +377,7 @@ export function arrive(host: { changed(): void }): MomentScene {
       leaving = seconds();
       if (playing) hush(); else stopWaterVoices();
       drummer.rest();
-      page?.removeEventListener('pointerdown', onDown as EventListener);
-      page?.removeEventListener('click', onClick as EventListener);
+      for (const w of waters) { w?.removeEventListener('pointerdown', onDown as EventListener); w?.removeEventListener('click', onClick as EventListener); }
       document.removeEventListener('focusout', onBlur);
       document.removeEventListener('visibilitychange', onHide);
       removeEventListener('resize', onResize);
