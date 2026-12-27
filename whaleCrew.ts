@@ -9,7 +9,7 @@ export interface WhaleFrame {
   ascii: WhaleAsciiRenderer;
   /** Both whales as they are about to be drawn. */
   whales: readonly WhaleState[];
-  /** The whales' clock, and the seconds since the last drawn frame. */
+  /** The whales' clock, and the seconds since the last animation frame (not the last drawn one: they draw at 30). */
   seconds: number;
   dt: number;
   width: number;
