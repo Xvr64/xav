@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  blendAt, handOver, HANDOVER, heldAfter, blurAt, bodyOnScreen, depthAt, durationOf, edgeAt, FILM_GLYPHS, filmTime, IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt,
-  MARK, marksAt, MAX_MARKS, newMarks, pageAt, shedFrom, stillnessAt, SURFACE_AT, surfaceAt, surfaceLine, thrown, throughX, whaleLook, whalesAt
+  BACK, blendAt, blurAt, bodyOnScreen, depthAt, durationOf, edgeAt, eyeOnScreen, FILM_GLYPHS, filmTime, FRONT, handOver, HANDOVER, heldAfter,
+  IMPACT_AT, JUMP_AT, landsOn, latticeAt, LENGTH, livedAt, MARK, marksAt, MAX_MARKS, newMarks, pageAt, shedFrom, SHEETS, stillnessAt,
+  SURFACE_AT, surfaceAt, surfaceLine, throughX, thrown, whaleLook, whalesAt
 } from './breachScene.ts';
 import { articulate } from './whale3dPose.ts';
 import { eyePortrait } from './whaleEye.ts';
@@ -108,23 +109,34 @@ test('it ends where the cover holds its whale', () => {
   }
 });
 
-test('the crown stands round the body: half behind it, half before it, and never on its eye', () => {
+test('the fall throws up torn sheets, to the left with the head, and never over the eye', () => {
   for (const v of VIEWS.slice(0, 2)) {
-    const shed = shedFrom(v), marks = newMarks(), wide = v.width > 800, water = (x, t) => edgeAt(x, t, v);
-    for (const t of [IMPACT_AT + 0.13, IMPACT_AT + 0.24, IMPACT_AT + 0.45]) {
+    const shed = shedFrom(v), marks = newMarks(), wide = v.width > 800, sheets = wide ? SHEETS.wide : SHEETS.narrow, middle = throughX(IMPACT_AT, v);
+    assert.equal(new Set(sheets.map((s) => s.peak)).size, sheets.length, 'each on its own arc');
+    for (const s of sheets) assert.ok(s.peak >= 4.72 && s.peak <= 4.95 && s.fingers.length >= 2 && s.fingers.length <= 4);
+    for (const t of [4.66, 4.72, 4.8, 4.9, 5.02]) {
       marksAt(t, v, shed, marks);
-      const body = bodyOnScreen(whalesAt(t, 40, v, null).whales[0], v, new Float32Array(48 * 3)), n = 13, u = 0.724;
-      const eye = [0, 1].map((k) => body[n * 3 + k] + (body[n * 3 + 3 + k] - body[n * 3 + k]) * u);
-      let above = 0, top = Infinity;
+      const eye = eyeOnScreen(whalesAt(t, 40, v, null).whales[0], v, { x: 0, y: 0 });
+      let left = 0, above = 0, top = Infinity;
       for (let i = 0; i < marks.count; i++) {
-        const [x, y] = marks.data.subarray(i * MARK, i * MARK + 2);
-        if (marks.data[i * MARK + 5] === -1) assert.ok(i >= marks.behind && Math.hypot(x - eye[0], y - eye[1]) >= 40);
-        if (y < water(x, t)) { above++; top = Math.min(top, y); }
+        const [x, y, , , , tone] = marks.data.subarray(i * MARK, i * MARK + MARK);
+        if (tone > FRONT + 1 && tone < BACK) continue;
+        assert.equal(tone < 0, i >= marks.behind, 'the dark water before the whale, the pale behind it');
+        assert.ok(Math.hypot(x - eye.x, y - eye.y) >= 40, `${v.width} at ${t}: ${x},${y} on the eye`);
+        const over = edgeAt(x, t, v) - y;
+        // Nothing hangs in the water under it: there is no tray
+        assert.ok(over > -45, `${v.width} at ${t}: ${-over} px under the edge`);
+        if (over > 0) { above++; top = Math.min(top, y); if (x < middle) left++; }
       }
-      assert.ok(marks.behind > 100 && marks.count - marks.behind > 100, `${marks.behind} behind of ${marks.count}`);
-      assert.ok(above > (wide ? 300 : 120), `${v.width} at ${t}: ${above} above the water`);
-      assert.ok(surfaceLine(t, v) - top > (wide ? 170 : 110), `${v.width} at ${t}: ${surfaceLine(t, v) - top} px high`);
+      assert.ok(above > (wide ? 250 : 110), `${v.width} at ${t}: ${above}`);
+      assert.ok(left / above > 0.55, `${v.width} at ${t}: ${left / above} to the left`);
+      if (t === 4.8) assert.ok(edgeAt(middle, t, v) - top > (wide ? 250 : 170), `${v.width}: ${top}`);
     }
+    // The last of the first sheet is still in the air when the others are down
+    marksAt(5.3, v, shed, marks);
+    let late = 0;
+    for (let i = 0; i < marks.count; i++) if (edgeAt(marks.data[i * MARK], 5.3, v) - marks.data[i * MARK + 1] > 20) late++;
+    assert.ok(late > 5 && late < 120, `${v.width}: ${late} at 5.3`);
   }
 });
 
@@ -158,7 +170,7 @@ test('the characters stay finite, within their budget, and end with the film', (
   }
 });
 
-test('the crown goes up fast and comes down slowly', () => {
+test('thrown water goes up fast and comes down slowly', () => {
   assert.equal(thrown(0), 0);
   assert.ok(Math.abs(thrown(0.24) - 1) < 1e-9);
   assert.ok(thrown(0.13) > 0.7, 'most of its height an eighth of a second after the body strikes');

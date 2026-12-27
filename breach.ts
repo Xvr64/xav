@@ -485,7 +485,7 @@ function createMarks(shed: Shed) {
   const material = new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uView: { value: new THREE.Vector2(1, 1) }, uRatio: { value: 1 }, uAtlas: { value: null }, uCols: { value: 8 }, uTile: { value: new THREE.Vector2(6, 10) }, uInk: { value: new THREE.Vector3() }, uPale: { value: new THREE.Vector3() }, uDark: { value: new THREE.Vector3() }, uBody: { value: null }, uHide: { value: 0 } },
+    uniforms: { uView: { value: new THREE.Vector2(1, 1) }, uRatio: { value: 1 }, uAtlas: { value: null }, uCols: { value: 8 }, uTile: { value: new THREE.Vector2(6, 10) }, uInk: { value: new THREE.Vector3() }, uPale: { value: new THREE.Vector3() }, uDark: { value: new THREE.Vector3() }, uFront: { value: new THREE.Vector3(62, 120, 170).divideScalar(255) }, uBack: { value: new THREE.Vector3(122, 180, 220).divideScalar(255) }, uBody: { value: null }, uHide: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec3 look;
       uniform vec2 uView;
@@ -502,7 +502,7 @@ function createMarks(shed: Shed) {
       uniform sampler2D uAtlas;
       uniform float uCols;
       uniform vec2 uTile;
-      uniform vec3 uInk, uPale, uDark;
+      uniform vec3 uInk, uPale, uDark, uFront, uBack;
       uniform sampler2D uBody;
       uniform vec2 uView;
       uniform float uRatio, uHide;
@@ -517,7 +517,9 @@ function createMarks(shed: Shed) {
         // The animal is only its characters, so what stands behind it has to be kept from showing through
         if (uHide > 0.5) a *= 1.0 - smoothstep(0.2, 0.6, texture2D(uBody, gl_FragCoord.xy / (uView * uRatio)).a);
         if (a < 0.01) discard;
-        gl_FragColor = vec4((vLook.z < 0.0 ? mix(uInk, uDark, -vLook.z) : mix(uInk, uPale, vLook.z)) * a, a);
+        vec3 tone = vLook.z < -1.0 ? mix(uDark, uFront, -vLook.z - 1.0) : vLook.z < 0.0 ? mix(uInk, uDark, -vLook.z)
+          : vLook.z > 1.0 ? mix(uPale, uBack, vLook.z - 1.0) : mix(uInk, uPale, vLook.z);
+        gl_FragColor = vec4(tone * a, a);
       }`
   });
   const veiled = material.clone();

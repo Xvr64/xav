@@ -18,7 +18,7 @@
  * same number (WATERLINE), so nothing in the water ever slides against its own surface.
  */
 import { ambientCamera } from './ambientWhaleScene.ts';
-import { EYE_S, FLIPPER_PIVOT_R, FLIPPER_ROOT_S, halfWidthAt, monotoneCurve, type V3 } from './whale3dAnatomy.ts';
+import { EYE_S, eyeY, FLIPPER_PIVOT_R, FLIPPER_ROOT_S, halfWidthAt, monotoneCurve, type V3 } from './whale3dAnatomy.ts';
 import { articulate, blendArticulation, orientWhale, qRotate, qSlerp, scull, skinFrames, vNorm, type Articulation, type Quat, type SkinnedFrames } from './whale3dPose.ts';
 import { eyePortrait } from './whaleEye.ts';
 import type { PassageSample, PassageWhalePose } from './whalePassageScene.ts';
@@ -138,7 +138,7 @@ export function heaveAt(t: number, v: View): [number, number] {
   const narrow = isNarrow(v);
   const up = smooth(IMPACT_AT - 0.03, IMPACT_AT + 0.13, t) * (1 - smooth(IMPACT_AT + 0.25, IMPACT_AT + 0.7, t));
   HEAVE[0] = (narrow ? 44 : 62) * up;
-  HEAVE[1] = CROWN[narrow ? 'narrow' : 'wide'][0] * 0.56;
+  HEAVE[1] = narrow ? 185 : 347;
   return HEAVE;
 }
 const HEAVE: [number, number] = [0, 1];
@@ -345,7 +345,7 @@ export const pageAt = {
 // ---- What the water throws up ---------------------------------------------------------------------
 
 /** One mark: x, y (px), its character's size (px), opacity, the character, and its tone (0 the water's
- *  ink, 1 the pale of broken water, -1 the whale's own ink). */
+ *  ink, 1 the pale of broken water, -1 the whale's own ink; -2 and 2 the two blues of thrown water). */
 export const MARK = 6;
 export const MAX_MARKS = 1900;
 /** The characters of the film, in the renderer's own set (whale3dRenderer.ts, ATLAS_CHARS). */
@@ -403,16 +403,16 @@ function onFlipper(f: SkinnedFrames, pose: PassageWhalePose, left: boolean, u: n
 /** Everything the film draws in characters of its own at second `t`, into `m`. */
 export function marksAt(t: number, v: View, shed: Shed, m: Marks): Marks {
   m.count = m.behind = 0;
-  const narrow = isNarrow(v), lived = livedAt(t), line = surfaceLine(t, v), fell = t - IMPACT_AT;
+  const narrow = isNarrow(v), lived = livedAt(t), fell = t - IMPACT_AT;
   if (t > 0.3 && t < 3.2) streaks(t, v, narrow, m);
   const splash = fell > 0 && fell < 0.95;
-  if (splash) crown(t, v, narrow, line, true, m);
+  if (splash) splashes(t, v, narrow, true, m);
   m.behind = m.count;
   if (t > 3.02 && t < 4.95) {
     skirt(t, v, narrow, lived, m);
     drops(t, v, lived, shed, m);
   }
-  if (splash) crown(t, v, narrow, line, false, m);
+  if (splash) splashes(t, v, narrow, false, m);
   if (fell > 0.1) bubbles(t, v, narrow, m);
   return m;
 }
@@ -479,81 +479,125 @@ function drops(t: number, v: View, lived: number, shed: Shed, m: Marks) {
   }
 }
 
-/** The crown's width at the water and the height of its points (px). */
-export const CROWN = { spikes: 16, wide: [620, 270] as [number, number], narrow: [330, 195] as [number, number], spray: [120, 50] as [number, number] };
-/** How high the crown stands at `age` seconds, of a throw that reaches 1: up fast, down slowly. */
-export function thrown(age: number): number {
-  const rise = 0.24, g = 2 / (rise * rise);
-  return age <= rise ? g * rise * age - 0.5 * g * age * age : 1 - 0.5 * (0.24 * g) * (age - rise) ** 2;
+/** One sheet of thrown water, on a screen of the usual height: where its foot stands from the middle of
+ *  the fall (px), its width there and its height (px), how far it leans (degrees, + to the right), the
+ *  second it stands tallest, whether it stands before the whale, and its torn edge: each finger's place
+ *  across the sheet (-1 ... 1) and its share of the height. */
+export interface Sheet { x: number; base: number; height: number; lean: number; peak: number; front: boolean; fingers: [number, number][] }
+/** The head falls to the left, so the water is thrown to the left; the widest gap is behind the shoulder. */
+export const SHEETS: { wide: Sheet[]; narrow: Sheet[] } = {
+  wide: [
+    { x: -314, base: 150, height: 300, lean: -38, peak: 4.8, front: true, fingers: [[-0.72, 0.83], [-0.18, 1], [0.34, 0.7], [0.8, 0.66]] },
+    { x: -45, base: 90, height: 210, lean: -22, peak: 4.74, front: true, fingers: [[-0.6, 1], [0.08, 0.72], [0.7, 0.86]] },
+    { x: 70, base: 60, height: 120, lean: -8, peak: 4.72, front: false, fingers: [[-0.45, 0.78], [0.5, 1]] },
+    { x: 318, base: 110, height: 170, lean: 14, peak: 4.88, front: true, fingers: [[-0.68, 0.68], [0.02, 0.8], [0.66, 1]] },
+    { x: 434, base: 40, height: 80, lean: 30, peak: 4.95, front: false, fingers: [[-0.4, 0.7], [0.5, 1]] }
+  ],
+  narrow: [
+    { x: -120, base: 90, height: 210, lean: -30, peak: 4.8, front: true, fingers: [[-0.66, 0.8], [-0.02, 1], [0.66, 0.68]] },
+    { x: 18, base: 55, height: 140, lean: -18, peak: 4.74, front: true, fingers: [[-0.5, 1], [0.5, 0.74]] },
+    { x: 112, base: 70, height: 90, lean: 12, peak: 4.88, front: true, fingers: [[-0.5, 0.72], [0.5, 1]] },
+    { x: 172, base: 35, height: 120, lean: 22, peak: 4.94, front: false, fingers: [[-0.4, 1], [0.6, 0.7]] }
+  ]
+};
+/** The drops flung clear of the sheets, and the share of them that goes left with the head. */
+const LOOSE = { wide: 130, narrow: 56, left: 0.6 };
+/** The thrown water's own two blues, before the whale and behind it, as tones; the whale's ink is -1. */
+export const FRONT = -2, BACK = 2;
+/** How high thrown water stands `age` seconds on, of a throw that reaches 1 at `rise`: up fast, down slowly. */
+export function thrown(age: number, rise = 0.24): number {
+  const u = age / rise;
+  return u <= 1 ? u * (2 - u) : 1 - 0.24 * (u - 1) ** 2;
 }
-const FOOT = [G['#'], G['@'], G['%'], G['#']], WALL = [G['#'], G['*'], G['%'], G['*']], THIN = [G['*'], G[':'], G['*'], G['|']];
-/** Where a whale's eye is on the screen: no water stands on it. */
+const DENSE = [G['#'], G['@'], G['%'], G['#'], G['*']], TORN = [G['*'], G['|'], G['%'], G[':'], G['*']], FREE = [G["'"], G['*'], G['.'], G[':'], G['o']];
+/** The near whale's eye on the screen (px), on the flank it shows: no water stands on it. */
+export function eyeOnScreen(pose: PassageWhalePose, v: View, out: { x: number; y: number }) {
+  const cam = ambientCamera(v.width, v.height), f = skinFrames(pose.articulation);
+  const n = Math.floor(EYE_S * 47), u = EYE_S * 47 - n, q: Quat = [f.q[n * 4], f.q[n * 4 + 1], f.q[n * 4 + 2], f.q[n * 4 + 3]];
+  const side = qRotate(q, [-0.96 * halfWidthAt(EYE_S), eyeY(), 0]);
+  const p = qRotate(pose.quaternion, [0, 1, 2].map((a) => (mix(f.p[n * 4 + a], f.p[n * 4 + 4 + a], u) + side[a]) * pose.scale) as V3);
+  const k = (cam.z * cam.px) / Math.max(0.2, cam.z - p[2] - pose.position[2]);
+  out.x = v.width / 2 + (p[0] + pose.position[0]) * k;
+  out.y = v.height / 2 - (p[1] + pose.position[1]) * k;
+  return out;
+}
 const eyeAt = { x: 0, y: 0 };
-const spine = new Float32Array(48 * 3);
-function findEye(t: number, v: View) {
-  const pose = choreographed(t, v);
-  bodyOnScreen(pose, v, spine);
-  const n = Math.floor(EYE_S * 47), u = EYE_S * 47 - n;
-  eyeAt.x = mix(spine[n * 3], spine[n * 3 + 3], u);
-  eyeAt.y = mix(spine[n * 3 + 1], spine[n * 3 + 4], u);
+const EYE_CLEAR = 50;
+/** One character of the splash, on the whales' own grid and off the eye. */
+function fling(m: Marks, x: number, y: number, alpha: number, glyph: number, tone: number) {
+  const px = Math.round(x / 6) * 6, py = Math.round(y / CELL) * CELL;
+  if (Math.hypot(px - eyeAt.x, py - eyeAt.y) >= EYE_CLEAR) put(m, px, py, CELL, alpha, glyph, tone);
 }
 /**
- * The crown: a ring of water thrown up where the whale fell, a wall a few characters high that runs
- * all the way round and is drawn out into sixteen points. It is engraved on the same cells as the
- * animal. One half of the ring stands behind the body and one before it, so the body lies in it; as
- * it comes down its cells let go of each other, the points first.
+ * What the fall throws up: a few torn sheets of water, each leaning away from where the head went in and
+ * each on its own arc. A sheet is close-grained at its foot and comes apart into fingers, and its upper
+ * third is only loose characters; it tears further as it drops back, from the top down.
  */
-function crown(t: number, v: View, narrow: boolean, line: number, back: boolean, m: Marks) {
-  const [w, h] = narrow ? CROWN.narrow : CROWN.wide, since = t - IMPACT_AT, cx = throughX(IMPACT_AT, v), R = w / 2;
-  const stands = Math.max(0, thrown(since)), broken = smooth(0.42, 0.85, since), shown = 1 - smooth(0.66, 0.9, since);
-  if (stands <= 0.02) return;
-  if (!back) findEye(t, v);
-  const tone = back ? 0 : -1, open = 0.82 + 0.18 * smooth(0, 0.2, since), deep = (narrow ? 26 : 34) * open;
-  // Seen from just above the water: the far edge is on the waterline, the near one a little below it
-  const cell = (x: number, y: number, u: number, id: number, glyph: number, alpha: number) => {
-    const holds = hash(id, 35);
-    if (holds < broken * (0.35 + 0.9 * u)) return;
-    const adrift = broken * 40 * (holds - 0.5);
-    const px = Math.round((x + adrift) / 6) * 6, py = Math.round(y / CELL) * CELL + Math.abs(adrift);
-    if (!back && Math.hypot(px - eyeAt.x, py - eyeAt.y) < 48) return;
-    put(m, px, py, CELL, shown * alpha, glyph, tone);
-  };
-  const footAt = (x: number, near: number) => line + deep + near * deep - (edgeAt(x, t, v) < line ? Math.min(40, (line - edgeAt(x, t, v)) * 0.7) : 0);
-  // The wall
-  const wall = Math.max(1, Math.round((narrow ? 3 : 4) * Math.min(1, stands * 1.6)));
-  for (let c = Math.ceil((-R * open) / 6); c * 6 <= R * open; c++) {
-    const side = (c * 6) / (R * open), near = Math.sqrt(1 - side * side) * (back ? -1 : 1), foot = footAt(cx + c * 6, near);
-    for (let k = 0; k < wall; k++) {
-      const id = 90000 + (back ? 0 : 5000) + c * 11 + k, top = k === wall - 1;
-      if (hash(id, 40) < (top ? 0.45 : 0.12)) continue;
-      cell(cx + c * 6 + side * k * 4, foot - k * CELL, 0.12, id, top ? [G['~'], G['*'], G["'"], G['^']][Math.floor(hash(id, 41) * 4)] : (k ? WALL : FOOT)[Math.floor(hash(id, 41) * 4)], 0.95);
-    }
-  }
-  // The points
-  for (let j = 0; j < CROWN.spikes; j++) {
-    const a = (2 * Math.PI * (j + 0.5 + 0.3 * (hash(j, 30) - 0.5))) / CROWN.spikes, near = Math.sin(a), out = Math.cos(a);
-    if (near < 0 !== back) continue;
-    // The near ones are cut lower, or they would hide the animal the ring is about
-    const tall = (0.66 + 0.34 * hash(j, 34)) * (back ? 1 : 0.62) * h * stands, rows = Math.floor(tall / CELL);
-    const lean = Math.sign(out) * mix(0.21, 0.47, Math.abs(out)), x0 = cx + out * R * open, foot = footAt(x0, near);
-    for (let k = 1; k <= rows; k++) {
-      const u = k / rows, half = 2.4 * (1 - u) ** 0.62 + (narrow ? 2 : 3.2) * Math.exp(-k * 0.55), x = x0 + lean * k * CELL * (0.75 + 0.25 * u);
-      for (let c = Math.ceil(-half); c <= half; c++) {
-        const id = j * 2003 + k * 37 + c, i = Math.floor(hash(id, 36) * 4), edge = Math.abs(c) > half - 1;
-        const tip = k >= rows - 1;
-        if (tip && c) continue;
-        cell(x + c * 6, foot - k * CELL, u, id, tip ? (k === rows ? G['o'] : G["'"]) : u > 0.62 ? THIN[i] : edge ? [G['|'], G['*'], G[':'], G['*']][i] : u > 0.25 ? WALL[i] : FOOT[i], edge ? 0.8 : 0.95);
+function splashes(t: number, v: View, narrow: boolean, back: boolean, m: Marks) {
+  const size = clamp(v.height / (narrow ? 844 : 900), 0.8, 1.2), cx = throughX(IMPACT_AT, v), since = t - IMPACT_AT;
+  eyeOnScreen(choreographed(t, v), v, eyeAt);
+  (narrow ? SHEETS.narrow : SHEETS.wide).forEach((s, j) => {
+    if (s.front === back) return;
+    const rise = s.peak - IMPACT_AT, stands = thrown(since, rise), after = Math.max(0, t - s.peak);
+    // The first one's last pieces are still in the air when the others are down
+    const gone = smooth(0.04, j ? 0.42 : 0.52, after), shown = 1 - smooth(j ? 0.4 : 0.52, j ? 0.55 : 0.68, after);
+    if (stands <= 0.03 || shown <= 0) return;
+    const half = (s.base * size) / 2, height = s.height * size, rows = Math.floor((height * stands) / CELL), across = Math.round(half / 6);
+    const slope = Math.tan((s.lean * Math.PI) / 180), foot = cx + s.x * size, tone = s.front ? FRONT : BACK;
+    for (let k = -2; k <= rows; k++) {
+      const u = Math.max(0, (k * CELL) / (height * stands)), grain = Math.round(k / Math.max(0.2, stands));
+      // Thrown outward, so it leans further the higher and the longer it has gone
+      const lean = slope * k * CELL * (0.72 + 0.28 * u) * (1 + 0.5 * after), side = 0.74 + 0.26 * hash(j * 53 + grain, 42), other = 0.74 + 0.26 * hash(j * 53 + grain, 43);
+      let at = -1e4;
+      for (let c = -across; c <= across; c++) {
+        const w = c / across, id = j * 7919 + grain * 61 + c + 40;
+        if (w < -side || w > other) continue;
+        let top = 0;
+        for (const [middle, share] of s.fingers) top = Math.max(top, share * (1 - (Math.abs(w - middle) / (s.fingers.length > 3 ? 0.44 : 0.58)) ** 2 * 0.62));
+        const up = u / Math.max(0.1, top), grit = hash(id, 35), strand = hash(j * 131 + c, 36);
+        if (up > 1) continue;
+        // Close-grained below, in strands through the middle, loose above
+        const holds = k < 1 ? 0.5 + 0.2 * k : up < 0.33 ? 0.94 - 0.8 * Math.max(0, Math.abs(w) - 0.5) : up < 0.66 ? mix(0.86, 0.3, (up - 0.33) / 0.33) + 0.34 * (strand - 0.5) : mix(0.3, 0.12, (up - 0.66) / 0.34);
+        if (grit > holds) continue;
+        // It lets go from the top down, and what has let go drifts
+        const last = j === 0 && u > 0.35 && hash(id, 38) < 0.14;
+        if (!last && hash(id, 37) < gone * (0.7 + 0.6 * up)) continue;
+        const adrift = (up > 0.6 ? 1 : 0.15) * (hash(id, 39) - 0.5) * (14 + 60 * after);
+        const x = Math.round((foot + c * 6 + lean + adrift) / 6) * 6, y = edgeAt(foot + c * 6, t, v) - k * CELL + Math.abs(adrift) * 0.6 * (after ? 1 : 0);
+        if (x === at) continue;
+        at = x;
+        const i = Math.floor(hash(id, 40) * 4.99), dark = j < 2 && s.front ? Math.max(0, 1 - up / 0.2) : 0;
+        fling(m, x, y, shown * (up < 0.33 ? 0.95 : 0.88), (up < 0.33 ? DENSE : up < 0.66 ? TORN : FREE)[i], tone + dark);
       }
     }
-  }
-  if (!back) return;
-  // Drops flung clear of it
-  const spray = CROWN.spray[narrow ? 1 : 0];
-  for (let i = 0; i < spray; i++) {
-    const a = 2 * Math.PI * hash(i, 31), age = since - 0.05 * hash(i, 32);
+  });
+  loose(t, v, narrow, back, size, m);
+  if (!back) lip(t, v, narrow, size, m);
+}
+/** Drops flung clear, most of them the way the head went. */
+function loose(t: number, v: View, narrow: boolean, back: boolean, size: number, m: Marks) {
+  const cx = throughX(IMPACT_AT, v), spread = (narrow ? 130 : 330) * size, high = (narrow ? 230 : 330) * size;
+  for (let i = back ? 0 : 1; i < LOOSE[narrow ? 'narrow' : 'wide']; i += 2) {
+    const age = t - IMPACT_AT - 0.07 * hash(i, 32), rise = 0.2 + 0.2 * hash(i, 33);
     if (age <= 0) continue;
-    const up = thrown(age * (0.8 + 0.5 * hash(i, 33))) * h * (0.5 + 0.85 * hash(i, 37)), wide = 0.8 + (0.35 + 0.6 * hash(i, 38)) * Math.min(1, age * 1.7);
-    if (up > 0) put(m, cx + Math.cos(a) * R * wide, line - up, CELL, shown * (0.4 + 0.55 * hash(i, 39)), [G['.'], G["'"], G['o'], G['*'], G[':']][i % 5], 0);
+    const side = hash(i, 31) < LOOSE.left ? -1 : 1, from = cx + side * spread * hash(i, 34) ** 0.8;
+    const x = from + side * (60 + 260 * hash(i, 38)) * size * age, y = edgeAt(from, t, v) - thrown(age, rise) * high * (0.14 + 0.86 * hash(i, 37) ** 1.8) * (side < 0 ? 1 : 0.62);
+    if (y < edgeAt(from, t, v)) fling(m, x, y, (0.5 + 0.45 * hash(i, 39)) * (1 - smooth(0.62, 0.82, age)), FREE[i % 5], back ? BACK : FRONT);
+  }
+}
+/** The near edge of the hole it made: short broken lengths of foam that ride the swell. */
+function lip(t: number, v: View, narrow: boolean, size: number, m: Marks) {
+  const cx = throughX(IMPACT_AT, v), since = t - IMPACT_AT, reach = (narrow ? 176 : 390) * size * (0.7 + 0.3 * smooth(0, 0.2, since));
+  const shown = smooth(0, 0.08, since) * (1 - smooth(0.45, 0.75, since)), n = Math.floor(reach / 6);
+  let run = 0, gap = 0;
+  for (let c = -n, piece = 0; c <= n; c++) {
+    if (gap > 0) { gap--; continue; }
+    if (run <= 0) { piece++; run = 4 + Math.floor(hash(piece, 45) * 10); }
+    const x = cx + c * 6, sag = Math.sqrt(1 - (c / (n + 1)) ** 2), y = edgeAt(x, t, v) + 5 + 14 * sag;
+    const id = c * 5 + 9000;
+    fling(m, x, y, shown * 0.9, [G['~'], G['*'], G['~'], G['-']][Math.floor(hash(id, 46) * 4)], FRONT);
+    if (hash(id, 47) < 0.4) fling(m, x, y + CELL, shown * 0.6, [G['~'], G["'"], G['.']][Math.floor(hash(id, 48) * 3)], FRONT);
+    if (--run <= 0) gap = 3 + Math.floor(hash(piece, 49) * 9);
   }
 }
 
