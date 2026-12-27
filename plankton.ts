@@ -10,9 +10,13 @@
  *
  * It lies between the whales and the page's content and goes out over a line of copy (openWater,
  * whaleEye.ts), so it never lowers the contrast of anything there is to read.
+ *
+ * At Interests the same water is an instrument (oceanInstrument.ts): its lights and its wave are
+ * drawn here too, as a guest in this loop and this draw call, with room of their own.
  */
 import { creation } from './creationTimeline';
 import { arrival } from './journeyEntry';
+import { moments } from './moments';
 import { ambientWhalesLive, readingZones } from './oceanDirection';
 import { oceanEffects } from './oceanExperiments';
 import { CAPACITY, createPlankton, planktonStrength } from './planktonLife';
@@ -32,8 +36,12 @@ export function setPlanktonDepth(abyss: number) {
 }
 
 /** The glyphs, mostly the small ones, and the three ages of a light: white-blue, cyan, deep blue. */
-const GLYPHS = ['·', '·', ':', '•', '+', '*'];
-const TONES = ['176, 244, 255', '104, 226, 240', '58, 132, 236'];
+const LIVES = ['·', '·', ':', '•', '+', '*'];
+/** And what a guest may draw besides: a call, the green-white of a placed light, the white of a struck one. */
+const GLYPHS = moments.instrument ? [...LIVES, '~'] : LIVES;
+const TONES = ['176, 244, 255', '104, 226, 240', '58, 132, 236', ...(moments.instrument ? ['150, 240, 228', '244, 252, 255'] : [])];
+export const GLYPH = { dot: 0, colon: 2, bullet: 3, plus: 4, star: 5, wave: 6 } as const;
+export const TONE = { pale: 0, cyan: 1, blue: 2, placed: 3, struck: 4 } as const;
 const TILE = 26;
 
 function bakeSprites(dpr: number): HTMLCanvasElement {
@@ -77,8 +85,29 @@ void main() {
   gl_FragColor = texture2D(uSprites, (vLook.yz + gl_PointCoord) / vec2(${GLYPHS.length}.0, ${TONES.length}.0)) * vLook.x;
 }`;
 
+export type AddLight = (x: number, y: number, light: number, glyph: number, tone: number) => void;
+/** Someone else's lights in this water, for as long as they stay. They have no loop and no canvas of their own. */
+export interface PlanktonGuest {
+  /** Called once per drawn frame (and once, for a still, under reduced motion): `now` in seconds of
+   * performance.now(), `top` the scroll the water is drawn at. Lights go on screen, in CSS px. */
+  step(now: number, top: number, add: AddLight): void;
+}
+/** Lights kept for guests, beyond the plankton's own: neither ever goes out to make room for the other. */
+export const GUEST_LIGHTS = 1000;
+const guests = new Set<PlanktonGuest>();
+let wakeGuests: (() => void) | null = null;
+/** Join the water; null where there is none (`?ocean=none`, no WebGL). Returns how to leave it. */
+export function joinPlankton(guest: PlanktonGuest): (() => void) | null {
+  if (!wakeGuests) return null;
+  guests.add(guest);
+  wakeGuests();
+  return () => { if (guests.delete(guest)) wakeGuests?.(); };
+}
+/** Under reduced motion there are no frames: a guest that has changed asks for its still again. */
+export const refreshGuests = () => wakeGuests?.();
+
 /** Every light in one draw call: as drawImage calls on a 2D canvas they cost a third of the frame. */
-function createLights(canvas: HTMLCanvasElement, capacity: number) {
+function createLights(canvas: HTMLCanvasElement, capacity: number, restoredAgain: () => void) {
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
   if (!gl) return null;
   const data = new Float32Array(capacity * 5);
@@ -114,14 +143,16 @@ function createLights(canvas: HTMLCanvasElement, capacity: number) {
   };
   // A lost context leaves nothing on the page, never a black sheet over it
   const lost = (e: Event) => { e.preventDefault(); ready = false; canvas.style.visibility = 'hidden'; };
-  const restored = () => { build(); canvas.style.visibility = ''; };
+  const restored = () => { build(); canvas.style.visibility = ''; restoredAgain(); };
   canvas.addEventListener('webglcontextlost', lost);
   canvas.addEventListener('webglcontextrestored', restored);
   build();
   return {
     /** One light, at a place on screen (device px). */
     add(x: number, y: number, light: number, glyph: number, tone: number) {
-      if (count < capacity) data.set([x, y, light, glyph, tone], count++ * 5);
+      if (count >= capacity) return;
+      const i = count++ * 5;
+      data[i] = x; data[i + 1] = y; data[i + 2] = light; data[i + 3] = glyph; data[i + 4] = tone;
     },
     draw(dpr: number) {
       if (ready) {
@@ -155,7 +186,7 @@ export function mountPlankton(): () => void {
   canvas.setAttribute('aria-hidden', 'true');
   canvas.width = canvas.height = 1;
   const capacity = innerWidth < 768 ? 560 : CAPACITY;
-  const lights = createLights(canvas, capacity);
+  const lights = createLights(canvas, capacity + (moments.instrument ? GUEST_LIGHTS : 0), () => still());
   if (!lights) return () => {};
   document.body.appendChild(canvas);
 
@@ -176,7 +207,43 @@ export function mountPlankton(): () => void {
   const wanted = () => strength > 0 && !document.hidden && !motion.matches;
   const sync = () => {
     if (wanted()) { if (!frame) frame = requestAnimationFrame(tick); }
-    else if (frame || sized) release();
+    else {
+      // A guest's still stays up while the next one is drawn
+      if (frame || (sized && !(guests.size && motion.matches && strength > 0))) release();
+      still();
+    }
+  };
+  const size = () => {
+    if (sized) return;
+    sized = true;
+    dpr = Math.min(devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(innerWidth * dpr);
+    canvas.height = Math.round(innerHeight * dpr);
+  };
+  let room = 0;
+  const addGuest: AddLight = (x, y, light, glyph, tone) => {
+    const alpha = light * strength;
+    if (alpha < 0.012 || room <= 0 || x < -TILE || y < -TILE || x > innerWidth + TILE || y > innerHeight + TILE) return;
+    room--;
+    lights.add(Math.round(x * dpr), Math.round(y * dpr), Math.min(1, alpha), glyph, tone);
+  };
+  const drawGuests = (now: number, top: number) => {
+    room = GUEST_LIGHTS;
+    for (const guest of guests) {
+      try { guest.step(now, top, addGuest); } catch (error) { guests.delete(guest); console.error('[moments]', error); }
+    }
+  };
+  /** Reduced motion: no loop, one frame of what the guests have to show, again whenever it changes. */
+  let owed = 0;
+  const still = () => {
+    if (owed || !guests.size || !motion.matches) return;
+    owed = requestAnimationFrame((ms) => {
+      owed = 0;
+      if (!guests.size || !motion.matches || document.hidden || !(strength > 0)) return;
+      size();
+      drawGuests(ms / 1000, seaLattice());
+      lights.draw(dpr);
+    });
   };
 
   /** What the whales brush, along the body and most of all at the flukes. */
@@ -234,20 +301,16 @@ export function mountPlankton(): () => void {
       if (Math.random() < dt * 7) life.spark(Math.random() * innerWidth, at + Math.random() * innerHeight, now, 0.42);
     } else { nodes.fill(NaN); hand.px = NaN; }
 
-    if (!life.count && !drawn) return;
-    if (!sized) {
-      sized = true;
-      dpr = Math.min(devicePixelRatio || 1, 1.5);
-      canvas.width = Math.round(innerWidth * dpr);
-      canvas.height = Math.round(innerHeight * dpr);
-    }
+    if (!life.count && !drawn && !guests.size) return;
+    size();
     const top = at, copy = seaFilm.active ? [] : readingZones.read();
-    drawn = life.count > 0;
+    drawn = life.count > 0 || guests.size > 0;
     life.each(now, (x, y) => openWater(copy, x, y - top, COPY_REACH), (x, y, light, kind, age) => {
       const sy = y - top, alpha = light * strength;
       if (alpha < 0.015 || sy < -TILE || sy > innerHeight + TILE) return;
-      lights.add(Math.round(x * dpr), Math.round(sy * dpr), Math.min(1, alpha), Math.floor(kind * GLYPHS.length), age < 0.35 ? 0 : age < 1.3 ? 1 : 2);
+      lights.add(Math.round(x * dpr), Math.round(sy * dpr), Math.min(1, alpha), Math.floor(kind * LIVES.length), age < 0.35 ? 0 : age < 1.3 ? 1 : 2);
     });
+    if (guests.size) drawGuests(now, top);
     lights.draw(dpr);
   };
 
@@ -261,24 +324,30 @@ export function mountPlankton(): () => void {
     hand.x = t ? t.clientX : NaN; hand.y = t ? t.clientY : NaN;
   };
   const onOut = (e: PointerEvent) => { if (!e.relatedTarget) hand.x = hand.px = NaN; };
-  const onResize = () => { sized = false; };
+  const onResize = () => { sized = false; still(); };
+  const onScroll = () => still();
 
   applyDepth = (abyss) => { strength = planktonStrength(abyss); sync(); };
   applyDepth(pendingDepth);
+  wakeGuests = sync;
   addEventListener('pointermove', onPointer, { passive: true });
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, onTouch, { passive: true });
   document.addEventListener('pointerout', onOut, { passive: true });
   addEventListener('resize', onResize);
+  if (moments.instrument) addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('visibilitychange', sync);
   motion.addEventListener('change', sync);
 
   return () => {
-    applyDepth = null;
+    applyDepth = wakeGuests = null;
+    cancelAnimationFrame(owed);
+    guests.clear();
     release();
     removeEventListener('pointermove', onPointer);
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) removeEventListener(type, onTouch);
     document.removeEventListener('pointerout', onOut);
     removeEventListener('resize', onResize);
+    removeEventListener('scroll', onScroll);
     document.removeEventListener('visibilitychange', sync);
     motion.removeEventListener('change', sync);
     lights.destroy();
