@@ -170,62 +170,20 @@ html[data-creation="active"] [data-ocean-life] { opacity: 0; }
   animation: creation-scroll-stretch-down 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
 
+/* The stroke is drawn from one end and leaves by the other. Transform and opacity only: moving
+   transform-origin instead kept the whole page restyling at display rate, even off screen. */
 @keyframes creation-scroll-stretch-down {
-  0% {
-    transform: scaleY(0);
-    transform-origin: top;
-    opacity: 0;
-  }
-  15% {
-    opacity: 0.85;
-  }
-  50% {
-    transform: scaleY(1);
-    transform-origin: top;
-    opacity: 0.85;
-  }
-  50.001% {
-    transform-origin: bottom;
-  }
-  80% {
-    transform: scaleY(0);
-    transform-origin: bottom;
-    opacity: 0;
-  }
-  100% {
-    transform: scaleY(0);
-    transform-origin: bottom;
-    opacity: 0;
-  }
+  0% { transform: translateY(0) scaleY(0); opacity: 0; }
+  15% { opacity: 0.85; }
+  50% { transform: translateY(0) scaleY(1); opacity: 0.85; }
+  80%, 100% { transform: translateY(100%) scaleY(0); opacity: 0; }
 }
 
 @keyframes creation-scroll-stretch-up {
-  0% {
-    transform: scaleY(0);
-    transform-origin: bottom;
-    opacity: 0;
-  }
-  15% {
-    opacity: 0.85;
-  }
-  50% {
-    transform: scaleY(1);
-    transform-origin: bottom;
-    opacity: 0.85;
-  }
-  50.001% {
-    transform-origin: top;
-  }
-  80% {
-    transform: scaleY(0);
-    transform-origin: top;
-    opacity: 0;
-  }
-  100% {
-    transform: scaleY(0);
-    transform-origin: top;
-    opacity: 0;
-  }
+  0% { transform: translateY(0) scaleY(0); opacity: 0; }
+  15% { opacity: 0.85; }
+  50% { transform: translateY(0) scaleY(1); opacity: 0.85; }
+  80%, 100% { transform: translateY(-100%) scaleY(0); opacity: 0; }
 }
 
 /* Mobile & touch devices: indicate upward swipe */

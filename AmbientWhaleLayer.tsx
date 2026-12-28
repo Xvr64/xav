@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { oceanLinked } from './asciiOcean';
 import { arrival } from './journeyEntry';
 
 export const AmbientWhaleLayer = React.memo(() => {
@@ -11,8 +12,8 @@ export const AmbientWhaleLayer = React.memo(() => {
     const mount = () => {
       if (disposed || loading || !host.current) return;
       loading = true;
-      import('./ambientWhaleRuntime')
-        .then(({ mountAmbientWhales }) => {
+      Promise.all([import('./ambientWhaleRuntime'), oceanLinked])
+        .then(([{ mountAmbientWhales }]) => {
           if (!disposed && host.current) destroy = mountAmbientWhales(host.current);
         })
         .catch(() => undefined);

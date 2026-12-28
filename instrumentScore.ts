@@ -81,15 +81,6 @@ export function strokeAt(turn: number): number {
 }
 /** Where in a beat the flukes are lowest (whale3dPose.ts, articulate; measured in the test). */
 export const BOTTOM = 0.042;
-/** The turn at which the tail has come this far in its beat: a whale already swimming sets the clock. */
-export function turnOfStroke(beat: number): number {
-  let best = 0, off = Infinity;
-  for (let i = 0; i < 256; i++) {
-    const d = Math.abs(mod(strokeAt(i / 256) - beat + 0.5, 1) - 0.5);
-    if (d < off) { off = d; best = i / 256; }
-  }
-  return best;
-}
 
 /** How fast the tail of a whale swimming at its ease comes round, and the drummer's (radians a second). */
 export const SWIM = 2 * Math.PI * 0.18, DRUM = (2 * Math.PI) / TURN;

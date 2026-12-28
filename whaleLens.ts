@@ -193,7 +193,7 @@ class LensPicture implements WhaleLensLayer {
 
   draw() {
     const { ascii, camera, target } = this, r = ascii.renderer, u = this.composite.uniforms;
-    const { width, height, dpr } = ascii.size, { x, y, r: radius, wire } = this.lens;
+    const { height, dpr } = ascii.size, { x, y, r: radius, wire } = this.lens;
     u.uLens.value.set(x * dpr, y * dpr, radius * dpr, wire);
     u.uThere.value = this.lens.there;
     this.eyes.forEach((e, i) => u.uEyeIn.value[i].set(e.x * dpr, e.y * dpr, e.z));
@@ -490,7 +490,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
     if (!layer.ready()) { if (lens.r > 0) drop(); if (f.reduced) requestAnimationFrame(wake); return; }
     bodies.forEach((b, i) => measure(b, eyes[i], f.whales[i], f, f.ascii.bodies.whales[i].material.uniforms.uEyeAt.value.z));
 
-    if (mode === 'film') playFilm(f, layer);
+    if (mode === 'film') playFilm(layer);
     else {
       if (f.reduced && (mode === 'idle' || mode === 'pin' || mode === 'roam' || mode === 'hold')) drop();
       if (!f.reduced && !gone) unasked(dt);
@@ -684,7 +684,7 @@ export function arrive(_host: { changed(): void }): MomentScene {
   // ---- Its film (development), on the real easing: a pinhole, a press, along the body, and let go;
   // on a phone a tap where the animal is clearest, to the snout, and back toward the tail ----
   const HELD = 5, FILM = 6.4;
-  const playFilm = (f: WhaleFrame, layer: LensPicture) => {
+  const playFilm = (layer: LensPicture) => {
     filmWay ??= widest(size(FULL) * 0.45, 0);
     lens = newLens();
     spark.on = false;

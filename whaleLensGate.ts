@@ -97,7 +97,7 @@ export const stepLift = (at: number, dt: number, want: boolean, turn: number): n
 type Turn = [number, number, number, number];
 /**
  * From one heading to another while both go on moving. The way round is chosen once, the shorter one,
- * and kept until the whale is wholly in one or the other: choosing again on every frame (qSlerp)
+ * and kept until the whale is wholly in one or the other: choosing again on every frame
  * would throw it over to the other side when the two pass opposite each other.
  */
 export function createTurn() {

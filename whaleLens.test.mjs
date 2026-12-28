@@ -2,9 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildWhaleGeometry, SPINE_NODES } from './whale3dAnatomy.ts';
-import { qAxisAngle, qSlerp } from './whale3dPose.ts';
+import { qAxisAngle } from './whale3dPose.ts';
 import { LOFTS, WIRE_FROM, lensComposite, meshLines, spineQuads } from './whaleLensShader.ts';
 import { BODY_POINTS, CLOSE, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, liftTime, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, wayAt } from './whaleLensGate.ts';
+
+/** The nearer way between two turns, asked afresh each time: what throws a whale over as the two pass opposite. */
+const nearer = (a, b, t) => {
+  const d = a.reduce((sum, x, i) => sum + x * b[i], 0), angle = Math.acos(Math.min(1, Math.abs(d))), s = Math.sin(angle) || 1;
+  const [from, to] = angle < 1e-4 ? [1 - t, t] : [Math.sin((1 - t) * angle) / s, Math.sin(t * angle) / s];
+  return a.map((x, i) => x * from + (d < 0 ? -b[i] : b[i]) * to);
+};
 
 test('every line of the wire is an edge of the whale\'s own mesh', () => {
   const g = buildWhaleGeometry();
@@ -145,7 +152,7 @@ test('it never flips when its own heading passes opposite the one it is held in'
   for (const up of [true, false]) {
     const turning = createTurn();
     const held = run(up, (free, at, step) => { const turn = turning.set(free, there, at); return turning.at(step(turn)); });
-    const chosen = run(up, (free, at, step) => qSlerp(free, there, step(Math.PI)));
+    const chosen = run(up, (free, at, step) => nearer(free, there, step(Math.PI)));
     assert.ok(held < 8, `${held.toFixed(1)} degrees in one frame`);
     assert.ok(chosen > 30, `the case is a real one: choosing every frame throws it ${chosen.toFixed(1)} degrees`);
   }

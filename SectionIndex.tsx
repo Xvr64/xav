@@ -6,7 +6,7 @@ import { publishFixedCopy } from './oceanDirection';
  * command console, also on Ctrl+K / ⌘K), persistent across desktop and mobile.
  * Publishes its bounding box so the whales thin behind it (whaleVeil.ts).
  */
-export const SectionIndex: React.FC<{ cvUrl?: string; onOpenConsole?: () => void }> = ({ onOpenConsole }) => {
+export const SectionIndex: React.FC<{ onOpenConsole: () => void }> = ({ onOpenConsole }) => {
   const root = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -29,8 +29,6 @@ export const SectionIndex: React.FC<{ cvUrl?: string; onOpenConsole?: () => void
       publishFixedCopy('controls', []);
     };
   }, []);
-
-  if (!onOpenConsole) return null;
 
   return (
     <aside ref={root} className="fixed-top-controls" aria-label="Site actions">

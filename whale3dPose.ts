@@ -40,7 +40,6 @@ export const vNorm = (a: V3): V3 => {
 };
 export const vLerp = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-export const qIdentity = (): Quat => [0, 0, 0, 1];
 export const qAxisAngle = (axis: V3, angle: number): Quat => {
   const a = vNorm(axis);
   const s = Math.sin(angle / 2);
@@ -56,7 +55,6 @@ export const qNorm = (q: Quat): Quat => {
   const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
   return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
 };
-export const qConj = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 /** Rotate v by unit quaternion q. */
 export const qRotate = (q: Quat, v: V3): V3 => {
   const [qx, qy, qz, qw] = q;
@@ -64,21 +62,6 @@ export const qRotate = (q: Quat, v: V3): V3 => {
   const ty = 2 * (qz * v[0] - qx * v[2]);
   const tz = 2 * (qx * v[1] - qy * v[0]);
   return [v[0] + qw * tx + (qy * tz - qz * ty), v[1] + qw * ty + (qz * tx - qx * tz), v[2] + qw * tz + (qx * ty - qy * tx)];
-};
-/** Shortest-path spherical interpolation. */
-export const qSlerp = (a: Quat, b: Quat, t: number): Quat => {
-  let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-  let bb = b;
-  if (d < 0) {
-    d = -d;
-    bb = [-b[0], -b[1], -b[2], -b[3]];
-  }
-  if (d > 0.9995) return qNorm([a[0] + (bb[0] - a[0]) * t, a[1] + (bb[1] - a[1]) * t, a[2] + (bb[2] - a[2]) * t, a[3] + (bb[3] - a[3]) * t]);
-  const th = Math.acos(d);
-  const s = Math.sin(th);
-  const ka = Math.sin((1 - t) * th) / s;
-  const kb = Math.sin(t * th) / s;
-  return [a[0] * ka + bb[0] * kb, a[1] * ka + bb[1] * kb, a[2] * ka + bb[2] * kb, a[3] * ka + bb[3] * kb];
 };
 /** Rotation whose columns are the orthonormal basis X, Y, Z. */
 export const qFromBasis = (X: V3, Y: V3, Z: V3): Quat => {

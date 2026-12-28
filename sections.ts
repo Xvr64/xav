@@ -12,5 +12,3 @@ export const CV_SECTIONS = [
   { id: 'interests', label: 'Interests' },
   { id: 'contact', label: 'Contact' }
 ] as const;
-
-export type CvSectionId = (typeof CV_SECTIONS)[number]['id'];

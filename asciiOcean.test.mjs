@@ -11,13 +11,13 @@ import * as oceanWake from './oceanWake.ts';
 // Run the production scheduler, resource allocation and two-pass draw code. Only browser
 // surfaces/GL calls are mocked; this checks paint ordering, not GPU pixels or Safari compositing.
 const source = fs.readFileSync(new URL('./asciiOcean.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source.replace('(import.meta as any)', '({env:{DEV:false}})'), {
+const compiled = ts.transpileModule(source.replace('import.meta', '({env:{DEV:false}})'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText;
 
 function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects = {}) {
-  let painted = false, lost = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
-  const linked = [], offsets = [];
+  let polled = 0, painted = false, lost = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
+  const linked = [], offsets = [], cancelled = [], timers = [];
   const sea = { active: false, y: 0, lattice: 0, surface: null };
   const whales = { presence: 1, spines: [new Float32Array(96), new Float32Array(96)] };
   let backingW = 300, backingH = 150;
@@ -55,6 +55,11 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     querySelectorAll: () => [{ id: 'experience', getBoundingClientRect: () => ({ top: 3000 - win.scrollY }) }] };
   const deps = {
     './GradientASCII': { link: (_gl, source) => { linked.push(source); return { program: {}, uniforms: { uScrollPx: 'uScrollPx' } }; },
+      // A warm shader cache unless the test says how many polls the GPU still needs
+      beginLink: (_gl, source) => {
+        linked.push(source);
+        return { done: () => polled >= (effects.linkPolls ?? 0), poll: () => ({ program: {}, uniforms: { uScrollPx: 'uScrollPx' } }), cancel() { cancelled.push(source); } };
+      },
       buildAtlas: () => ({ texture: {}, count: 10, grid: [10, 1] }) },
     './abyssPalette': { globeScrollGeometry: { start: 2500, travel: 4000 } },
     './creationTimeline': { creation: { active: false, time: 0 }, OCEAN_HANDOFF_AT: 100,
@@ -73,6 +78,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     window: win, document: doc, console, performance: { now: () => now },
     requestAnimationFrame(cb) { frames.set(++next, cb); return next; },
     cancelAnimationFrame(id) { frames.delete(id); },
+    setTimeout(cb) { return timers.push(cb); }, clearTimeout(id) { timers[id - 1] = undefined; },
     ResizeObserver: class {
       constructor(cb) { this.fire = cb; observers.push(this); }
       observe() {} disconnect() {}
@@ -81,7 +87,8 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
   const handle = exports.createAsciiOcean(canvas);
   t.after(() => handle.destroy());
   return {
-    canvas, win, doc, emit, observers, linked, offsets, whales, sea,
+    canvas, win, doc, emit, observers, linked, offsets, whales, sea, cancelled, handle,
+    poll() { polled++; for (const cb of timers.splice(0)) cb?.(); },
     set lost(v) { lost = v; if (v) painted = false; },
     get painted() { return painted; }, get clears() { return clears; },
     get allocations() { return allocations; }, get draws() { return draws; },
@@ -299,4 +306,27 @@ test("the shader's water edge and the film's are the same shape", () => {
   const body = (text, from) => text.slice(text.indexOf(from), text.indexOf('\n}\n', text.indexOf(from)));
   const numbers = (text) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0])).filter((n) => ![0, 1, 2].includes(n)).sort((a, b) => a - b);
   assert.deepEqual([...new Set(numbers(body(source, 'float under(vec2 p)')))].filter((n) => n !== 14), [...new Set(numbers(body(film, 'function under(')))]);
+});
+
+test('a cold shader cache never holds the page: the water waits hidden until its programs have linked', t => {
+  const b = ocean(t, 390, 844, 3, false, { linkPolls: 2 });
+  b.tick();
+  assert.equal(b.draws, 0, 'nothing to draw with yet');
+  assert.equal(b.canvas.style.visibility, 'hidden', 'the empty opaque canvas does not cover the CSS water');
+  b.poll();
+  b.tick();
+  assert.equal(b.draws, 0);
+  b.poll();
+  b.tick();
+  assert.equal(b.painted, true);
+  assert.equal(b.canvas.style.visibility, '', 'shown with a frame in it');
+});
+
+test('an ocean unmounted while its programs link cancels them and stops asking', t => {
+  const b = ocean(t, 390, 844, 3, false, { linkPolls: 5 });
+  b.handle.destroy();
+  assert.equal(b.cancelled.length, 2);
+  b.poll();
+  b.tick();
+  assert.equal(b.draws, 0);
 });

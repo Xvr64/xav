@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOTTOM, LEAD, MAX_LIGHTS, OPENING, OPEN_ENOUGH, RUNGS, STEP, STEPS, TURN, createScheduler, flashAt, pitchOf,
-  BEHIND_COPY, BEHIND_LABEL, DRUM, SWIM, TAP_ENOUGH, astray, glowIn, holdWay, lastsFor, swimOn, turnAlong, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt, turnOfStroke,
+  BEHIND_COPY, BEHIND_LABEL, DRUM, SWIM, TAP_ENOUGH, astray, glowIn, holdWay, lastsFor, swimOn, turnAlong, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt,
   voiceOf, waterFor, waveAt, waveSpeed
 } from './instrumentScore.ts';
-import { articulate, qAxisAngle, qMul, qSlerp, skinFrames } from './whale3dPose.ts';
+import { articulate, qAxisAngle, qMul, skinFrames } from './whale3dPose.ts';
 import { openWater } from './whaleEye.ts';
+
+/** The nearer way between two turns, asked afresh each time: what throws a whale over as the two pass opposite. */
+const nearer = (a, b, t) => {
+  const d = a.reduce((sum, x, i) => sum + x * b[i], 0), angle = Math.acos(Math.min(1, Math.abs(d))), s = Math.sin(angle) || 1;
+  const [from, to] = angle < 1e-4 ? [1 - t, t] : [Math.sin((1 - t) * angle) / s, Math.sin(t * angle) / s];
+  return a.map((x, i) => x * from + (d < 0 ? -b[i] : b[i]) * to);
+};
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
 /** Interests as it stands on the page at each width: its lines of copy, measured in the browser (left, top, width, height). */
@@ -250,7 +257,7 @@ test('a whale turning past the opposite pose keeps to the way round it set out o
   for (let i = 0; i <= 30; i++) {
     const k = (i + 1) / 32, from = free(i);
     way = holdWay(way, from, to);
-    const now = turnAlong(way, k), old = qSlerp(from, to, k);
+    const now = turnAlong(way, k), old = nearer(from, to, k);
     if (last) { most = Math.max(most, turned(last, now)); jump = Math.max(jump, turned(lastOld, old)); }
     opposite ||= way.from[3] * way.to[3] < 0;
     last = now; lastOld = old;
@@ -260,10 +267,4 @@ test('a whale turning past the opposite pose keeps to the way round it set out o
   // Its own turn, and one frame's share of the way
   assert.ok(most < frame + 270 / 32, `${most}`);
   assert.ok(turned(turnAlong(way, 1), to) < 1e-3 && turned(turnAlong(way, 0), free(30)) < 1e-3);
-});
-test('the turn starts from wherever the whale already is in its beat', () => {
-  for (let beat = 0; beat < 1; beat += 0.07) {
-    const u = turnOfStroke(beat), d = Math.abs(((strokeAt(u) - beat + 0.5) % 1 + 1) % 1 - 0.5);
-    assert.ok(d < 0.01, `${beat}: ${d}`);
-  }
 });

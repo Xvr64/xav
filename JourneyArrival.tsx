@@ -1,6 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { JOURNEYS, RECOMMENDED_JOURNEY, arrival, enterContact, enterJourney, type JourneyId } from './journeyEntry';
+import { JOURNEYS, RECOMMENDED_JOURNEY, arrival, enterJourney, enterSection, type ArrivalShortcut, type JourneyId } from './journeyEntry';
 import { mountArrivalField, type ArrivalField } from './arrivalField';
 import { createDissolve, measureLetters } from './arrivalDissolve';
 import { HANDOFF, endHandoff, handoff, handoffRunning } from './journeyHandoff';
@@ -22,6 +22,13 @@ const FONT_WAIT_MS = 450;
 const facesLoaded = () => {
   try { return typeof document === 'undefined' || !document.fonts || ARRIVAL_FACES.every(face => document.fonts.check(face)); } catch { return true; }
 };
+
+/** Straight to the facts, for a visitor with ten seconds */
+const SHORTCUTS: readonly { section: ArrivalShortcut; label: string }[] = [
+  { section: 'introduction', label: 'Profile' },
+  { section: 'work', label: 'Work' },
+  { section: 'contact', label: 'Contact' }
+];
 
 /** A line that resolves out of the site's own scramble glyphs (terminalMotion) whenever it wakes. */
 function Decoding({ text, active }: { text: string; active: boolean }) {
@@ -76,8 +83,8 @@ export function JourneyArrival() {
   const list = useRef<HTMLOListElement>(null);
   /** Where the page had put focus before the arrival took it: the opening's own controls */
   const returnFocus = useRef<HTMLElement | null>(null);
-  /** True only when leaving via the Arrival masthead's Contact shortcut (skips opening and jumps to #contact). */
-  const [contactJump, setContactJump] = useState(false);
+  /** Set only when leaving by a masthead shortcut (skips the opening and lands on that section). */
+  const [jump, setJump] = useState<ArrivalShortcut | null>(null);
   const present = phase !== 'gone';
 
   useEffect(() => {
@@ -191,21 +198,21 @@ export function JourneyArrival() {
     return () => window.clearTimeout(fallback);
   }, [phase]);
 
-  // Leaving without an opening to enter (Contact shortcut, reduced motion, no WebGL): the sky dissolves and
-  // the veil lifts onto the page. For the Arrival Contact shortcut, land cleanly on #contact in ~340–380ms.
+  // Leaving without an opening to enter (a shortcut, reduced motion, no WebGL): the sky dissolves and
+  // the veil lifts onto the page. A shortcut lands cleanly on its section in ~340–380ms.
   useEffect(() => {
     if (phase !== 'leaving' || handoffRunning()) return;
     field.current?.leave();
     let raf = 0;
-    if (contactJump) {
-      const hash = '#contact';
+    if (jump) {
+      const hash = `#${jump}`;
       const land = () => {
         if (location.hash !== hash) {
           location.hash = hash;
         } else {
           window.dispatchEvent(new HashChangeEvent('hashchange'));
         }
-        const el = document.getElementById('contact');
+        const el = document.getElementById(jump);
         if (el) {
           const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
           window.scrollTo({ top, behavior: 'instant' as ScrollBehavior });
@@ -216,12 +223,12 @@ export function JourneyArrival() {
       land();
       raf = requestAnimationFrame(land);
     }
-    const fallback = window.setTimeout(() => setPhase('gone'), contactJump ? 380 : 1800);
+    const fallback = window.setTimeout(() => setPhase('gone'), jump ? 380 : 1800);
     return () => {
       if (raf) cancelAnimationFrame(raf);
       window.clearTimeout(fallback);
     };
-  }, [phase, contactJump]);
+  }, [phase, jump]);
 
   if (!present) return null;
   return createPortal(
@@ -231,7 +238,7 @@ export function JourneyArrival() {
       data-phase={phase}
       data-handoff={phase === 'leaving' && handoffRunning() && !plainExit ? '' : undefined}
       data-chosen={chosen ?? undefined}
-      data-contact-jump={contactJump ? '' : undefined}
+      data-jump={jump ?? undefined}
       data-keyboard={keyboard ? '' : undefined}
       data-ready={typeReady ? '' : undefined}
       role="dialog"
@@ -247,19 +254,22 @@ export function JourneyArrival() {
       <div ref={stage} className="journey-stage">
         <p ref={masthead} className="journey-masthead">
           <span>International Business <span className="journey-masthead-nowrap">· ESSCA</span></span>
-          <a
-            className="journey-masthead-cv"
-            href="#contact"
-            onClick={event => {
-              event.preventDefault();
-              if (phase !== 'choosing') return;
-              setContactJump(true);
-              enterContact();
-            }}
-          >
-            Contact
-          </a>
-          <a className="journey-masthead-cv" href={CV_PDF_URL} target="_blank" rel="noopener noreferrer">
+          {SHORTCUTS.map(({ section, label }) => (
+            <a
+              key={section}
+              className="journey-masthead-cv hit-44"
+              href={`#${section}`}
+              onClick={event => {
+                event.preventDefault();
+                if (phase !== 'choosing') return;
+                setJump(section);
+                enterSection(section);
+              }}
+            >
+              {label}
+            </a>
+          ))}
+          <a className="journey-masthead-cv hit-44" href={CV_PDF_URL} target="_blank" rel="noopener noreferrer">
             CV <span aria-hidden="true">↗</span>
             <span className="journey-sr"> (PDF, opens in a new tab)</span>
           </a>

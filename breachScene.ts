@@ -283,7 +283,7 @@ const BEHIND = [1.2, 0.5];
 /**
  * One whale on its way from the film's pose to its own swim, which both go on moving. Which way round
  * it turns, and how far its tail has to swim on, are chosen once, as it sets out, and followed from
- * there: asked again on every frame (qSlerp, blendArticulation), the shorter way changes sides when
+ * there: asked again on every frame (as blendArticulation asks for the tail), the shorter way changes sides when
  * the two pass opposite each other, and the animal is thrown over in one frame. The same idea turns
  * the whale of the other two moments (`createTurn` in whaleLensGate.ts, `holdWay` in instrumentScore.ts).
  */

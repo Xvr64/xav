@@ -21,6 +21,7 @@ export interface WorkItem {
   category: string;
   summary: string;
   tools: string[];
+  /** The live project and what its link says; left out when the link would lead back to this page. */
   url?: string;
   urlLabel?: string;
 }
@@ -438,9 +439,7 @@ export const CV_DATA = {
       date: '2026',
       category: 'WebGL · ASCII · Creative Dev',
       summary: 'Interactive 3D WebGL whale renderer, procedural ASCII ocean shaders, and editorial CV.',
-      tools: ['TypeScript', 'React', 'Three.js', 'GLSL'],
-      url: 'https://xavierhery.com',
-      urlLabel: 'xavierhery.com'
+      tools: ['TypeScript', 'React', 'Three.js', 'GLSL']
     },
     {
       id: 'tage-mage-revision',
@@ -451,10 +450,11 @@ export const CV_DATA = {
       summary: 'Interactive TAGE MAGE exam preparation web platform built with Antigravity.',
       tools: ['Claude Code', 'Antigravity', 'AI Agents'],
       url: 'https://practicetagemage.heryxx44.workers.dev/',
-      urlLabel: 'practicetagemage.heryxx44.workers.dev'
+      urlLabel: 'open the app'
     }
   ] as WorkItem[]
 };
 
 /** The original CV, as a PDF: linked from the arrival screen and the page's fixed corner. */
 export const CV_PDF_URL = '/Engl_CV_Xavier_Hery.pdf';
+export const CV_PDF_FILENAME = 'Engl CV Xavier Hery.pdf';

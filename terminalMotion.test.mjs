@@ -179,13 +179,13 @@ test('click gate: grouped, rate-limited, silent when still, no backlog', () => {
 
 test('background remains white before the globe and black after its exact end', () => {
   const start = 3000, travel = 4500, viewport = 900;
-  for (let y = 0; y <= start; y += 10) assert.equal(waterShade(y, start, travel, viewport), 255);
-  assert.equal(waterShade(start, start, travel, viewport), 255);
-  assert.equal(waterShade(start + travel, start, travel, viewport), 0);
-  assert.equal(waterShade(start + travel + viewport, start, travel, viewport), 0);
+  for (let y = 0; y <= start; y += 10) assert.equal(waterShade(y, start, travel), 255);
+  assert.equal(waterShade(start, start, travel), 255);
+  assert.equal(waterShade(start + travel, start, travel), 0);
+  assert.equal(waterShade(start + travel + viewport, start, travel), 0);
   let previous = 255;
   for (let y = start; y <= start + travel; y += 10) {
-    const shade = waterShade(y, start, travel, viewport);
+    const shade = waterShade(y, start, travel);
     assert.ok(shade <= previous);
     previous = shade;
   }

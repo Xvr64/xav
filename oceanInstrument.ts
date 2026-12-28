@@ -15,7 +15,7 @@ import { ambientCamera } from './ambientWhaleScene';
 import { decodeSoundEnabled, disableDecodeSound, enableDecodeSound, onDecodeSoundChange } from './decodeAudio';
 import {
   LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TAP_ENOUGH, TRAIL, TURN, astray, createScheduler, flashAt, glowIn, holdWay, lastsFor, pitchOf,
-  plankters, rungAt, rungForStep, settle, sinceStep, spotFor, strokeAt, swimOn, tune, turnAlong, turnOfStroke, voiceOf, waterFor, waveAt,
+  plankters, rungAt, rungForStep, settle, sinceStep, spotFor, strokeAt, swimOn, tune, turnAlong, voiceOf, waterFor, waveAt,
   waveSpeed, type Plankter, type Tail, type Water, type Way
 } from './instrumentScore';
 import { registerFilm } from './moments';

@@ -98,7 +98,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   const deepCopyLanes = () => {
     // Only the desktop layout leaves open water beside the CV copy (sideLanesFit, ambientWhaleScene.ts)
     if (!laneBias || !sideLanesFit(vw()) || composition.weight < 0.5 || memoryWater.framed) return false;
-    const abyss = 1 - waterShade(scrollY, globeScrollGeometry.start, globeScrollGeometry.travel, innerHeight) / 255;
+    const abyss = 1 - waterShade(scrollY, globeScrollGeometry.start, globeScrollGeometry.travel) / 255;
     return inkMixFromAbyss(abyss) > 0.5;
   };
   const composeAround = (dt: number) => {
@@ -367,7 +367,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     cam.fov = frame.fov; cam.clearViewOffset();
     cam.updateProjectionMatrix();
     ascii.setOccluder([0, 0, 0], 0, 0);
-    const abyss = 1 - waterShade(seaY(), globeScrollGeometry.start, globeScrollGeometry.travel, innerHeight) / 255;
+    const abyss = 1 - waterShade(seaY(), globeScrollGeometry.start, globeScrollGeometry.travel) / 255;
     const ink = inkMixFromAbyss(abyss);
     const presence = reduced() ? (globeZone.rects.length ? 0.5 : 1) : whaleDirection.presence;
     const readingStrength = passageSample ? mix(whaleStrength(composition.weight, ink), 1, whalePassage.blend) : whaleStrength(composition.weight, ink);
@@ -439,7 +439,13 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
       const start = performance.now();
       if (hiddenByJourney || hiddenByIntro || consumed) {
         ascii.clear(); ambientWhalesLive.presence = 0;
-      } else drawAmbient(dt);
+      } else if (ascii.programsReady()) drawAmbient(dt);
+      else {
+        // Still linking off the main thread: ask again next frame, the water stands alone meanwhile
+        ambientWhalesLive.presence = 0;
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       // From the Globe on, the Profile is next: its memory current's program starts linking now,
       // off the main thread, rather than on the frame the Profile arrives (once; draws nothing)
       if (scrollY >= globeScrollGeometry.start) ascii.prepareMemoryCurrent();
@@ -467,7 +473,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
   creation.listeners.add(schedule);
   const ro = new ResizeObserver(schedule); ro.observe(document.body);
   document.fonts?.ready.then(() => { if (!disposed) { ascii.invalidateAtlas(); schedule(); } });
-  if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
+  if (import.meta.env?.DEV) {
     const win = window as unknown as Record<string, unknown>;
     const api = {
       seek: (t: number | null) => { debugTime = t; debugAngles = null; schedule(); },
@@ -516,6 +522,6 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     creation.listeners.delete(schedule);
     ascii.dispose(); canvas.remove(); eyes.destroy();
     ambientWhalesLive.presence = 0;
-    if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) { delete (window as unknown as Record<string, unknown>).__ambientWhales; }
+    if (import.meta.env?.DEV) { delete window.__ambientWhales; }
   };
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CREATION_DURATION,
   CREATION_STAGES,
@@ -27,7 +27,7 @@ export function CreationIntro() {
   const [, refresh] = useState(0);
   const [fading, setFading] = useState(false);
   const skip = useRef<HTMLButtonElement>(null);
-  const qa = (import.meta as any).env.DEV && new URLSearchParams(location.search).has('creationqa');
+  const qa = import.meta.env?.DEV && new URLSearchParams(location.search).has('creationqa');
   /** Leaving the cosmos mid-flight dips through its dark; past the waterline the water is already there. */
   const skipIntro = () => { if (creation.time < OCEAN_HANDOFF_AT) setFading(true); finishCreation('skip'); };
   useLayoutEffect(() => {
@@ -228,7 +228,7 @@ export function CreationIntro() {
 
   useEffect(() => {
     // Dev-only visual QA uses the same renderer and clock, never an alternate scene.
-    if (!(import.meta as any).env.DEV) return;
+    if (!import.meta.env?.DEV) return;
     const api = {
       state: () => ({
         active: creation.active,
@@ -258,8 +258,8 @@ export function CreationIntro() {
       pause: (p: boolean) => { creation.paused = p; },
       skip: () => finishCreation('skip')
     };
-    (window as any).__creation = api;
-    return () => { delete (window as any).__creation; };
+    window.__creation = api;
+    return () => { delete window.__creation; };
   }, []);
   if (!creation.active) return fading ? <div className="creation-exit" aria-hidden="true" onAnimationEnd={() => setFading(false)} /> : null;
   const stage = creationStage(creation.time);

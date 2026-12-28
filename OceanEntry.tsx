@@ -11,7 +11,6 @@ import {
   smoothStepRange,
   whaleDirection,
   whalePassage,
-  whaleStage,
   type Lane
 } from './oceanDirection';
 import { WHALE_PASSAGE_STATIC_P, passageBlendWeight, passageStillness } from './whalePassageScene';
@@ -19,18 +18,6 @@ import { WHALE_PASSAGE_STATIC_P, passageBlendWeight, passageStillness } from './
 // ============================================================================
 // PROGRESSIVE OCEAN ENTRY (THE COVER) & THE INTRODUCTION AFTER THE JOURNEY
 // ============================================================================
-
-export interface ProgressiveOceanEntryProps {
-  onExploreDossier: () => void;
-  onDownloadPdf: () => void;
-  /** The original CV, opened from the colophon */
-  cvUrl: string;
-}
-
-export const NAME_WORDS = [
-  { text: 'Xavier', offset: 0 },
-  { text: 'Hery', offset: 1.5 }
-];
 
 /** One span per letter so each can break up on its own; spaces stay plain text. */
 export const heroLetters = (text: string) =>
@@ -234,7 +221,7 @@ export const WhaleStretch: React.FC<{ sectionId: string; lanes: readonly Lane[];
   return null;
 };
 
-export const ProgressiveOceanEntry: React.FC<ProgressiveOceanEntryProps> = React.memo(() => {
+export const ProgressiveOceanEntry: React.FC = React.memo(() => {
   return (
     <>
       {/* Cover: a scroll runway with a pinned stage. The headline's real letters break into the

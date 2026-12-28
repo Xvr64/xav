@@ -31,16 +31,13 @@ const UNMEASURED_RETRY_FRAMES = 300;
  * retired behind the 3D whales: they drew nothing.)
  */
 export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.memo(({ mode }) => {
-  // Distant ocean silhouettes pass beneath the whales; the upper canvas stays empty at rest
+  // Distant ocean silhouettes pass beneath the whales
   const underRef = useRef<HTMLCanvasElement | null>(null);
-  const overRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (mode === 'off') return;
     const under = underRef.current;
-    const over = overRef.current;
     const underCtx = under?.getContext('2d', { alpha: true }) ?? null;
-    const overCtx = over?.getContext('2d', { alpha: true }) ?? null;
     if (!under || !underCtx) return;
     const isFocus = mode === 'focus';
     const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -58,7 +55,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     let waterRaf = 0;
     let unmeasuredFrames = 0;
     const abyssNow = (y = seaY()) =>
-      isFocus ? 0 : 1 - waterShade(y, globeScrollGeometry.start, globeScrollGeometry.travel, viewH) / 255;
+      isFocus ? 0 : 1 - waterShade(y, globeScrollGeometry.start, globeScrollGeometry.travel) / 255;
     const updateWater = () => {
       waterRaf = 0;
       if (document.hidden) return;
@@ -113,25 +110,24 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     // ------------------------------------------------------------------------
     let pingRaf = 0;
     let sized = false;
+    /** The ray moves at the whales' 30 fps: a far silhouette on a glyph grid shows no more. 0: draw at once. */
+    let rayLastDraw = 0;
     const sizeCanvases = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.round(viewW * dpr);
       const h = Math.round(viewH * dpr);
-      for (const [canvas, ctx] of [[under, underCtx], [over, overCtx]] as const) {
-        if (!canvas || !ctx) continue;
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
-        }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (under.width !== w || under.height !== h) {
+        under.width = w;
+        under.height = h;
       }
+      underCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sized = true;
+      rayLastDraw = 0;
     };
     /** Give the backing stores back once the water is quiet again. */
     const releaseCanvases = () => {
-      for (const canvas of [under, over]) {
-        if (canvas) { canvas.width = 0; canvas.height = 0; }
-      }
+      under.width = 0;
+      under.height = 0;
       sized = false;
     };
 
@@ -215,7 +211,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     };
     /** One frame of the crossing on the canvas beneath the whales. */
     const drawRay = (now: number) => {
-      const dt = Math.max(0.004, Math.min(0.033, (now - rayLastFrame) * 0.001 || 0.0166));
+      const dt = Math.max(0.004, Math.min(0.1, (now - rayLastFrame) * 0.001 || 0.0166));
       rayLastFrame = now;
       rayClock += dt;
       const pose = stepMantaRay(ray, dt * 60, rayClock, viewW, viewH);
@@ -241,12 +237,11 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
         return;
       }
       if (!sized) sizeCanvases();
-      const w = viewW;
-      const h = viewH;
-      underCtx.clearRect(0, 0, w, h);
-      overCtx?.clearRect(0, 0, w, h);
-
-      drawRay(now);
+      if (now - rayLastDraw >= 1000 / 30 - 2) {
+        rayLastDraw = now;
+        underCtx.clearRect(0, 0, viewW, viewH);
+        drawRay(now);
+      }
       pingRaf = requestAnimationFrame(drawPings);
     };
     // A frame is due while a ray crosses in sight, and once more after, to clear and release
@@ -287,9 +282,9 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     releaseCanvases();
     // The first ray may come 6-12 s after the ocean appears, as on main
     armRay(ray.wait);
-    if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV && !isFocus) {
+    if (import.meta.env?.DEV && !isFocus) {
       // QA (dev only): send a ray now (a seed makes its course repeatable), and read its state
-      (window as unknown as Record<string, unknown>).__oceanManta = {
+      window.__oceanManta = {
         force: (seed?: number) => {
           let s = (seed ?? 0) >>> 0;
           const rnd: Random | undefined = seed === undefined ? undefined : () => {
@@ -323,7 +318,7 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
       cancelAnimationFrame(waterRaf);
       cancelAnimationFrame(pingRaf);
       window.clearTimeout(rayTimer);
-      if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) delete (window as unknown as Record<string, unknown>).__oceanManta;
+      if (import.meta.env?.DEV) delete window.__oceanManta;
       // Nothing may keep the palette on the stage once its writer has gone
       releaseAbyssPalette();
     };
@@ -341,7 +336,6 @@ export const AsciiWhaleBackground: React.FC<AsciiWhaleBackgroundProps> = React.m
     >
       <canvas ref={underRef} data-ocean-life width={0} height={0} className="w-full max-w-full h-full block" />
       <AmbientWhaleLayer />
-      <canvas ref={overRef} data-ocean-life width={0} height={0} className="absolute inset-0 w-full h-full block" />
     </div>
   );
 });

@@ -1684,7 +1684,7 @@ export function mountMagneticCV() {
       clear: () => { debugTrace.length = 0; }
     };
   }
-  if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+  if (import.meta.env?.DEV) {
     win.__magneticCV = {
       snapshot: () => ({
         gestureState: gesture.state,
@@ -1723,7 +1723,7 @@ export function mountMagneticCV() {
       delete win.__magneticCVTrace;
       delete win.__magneticCVDebug;
     }
-    if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+    if (import.meta.env?.DEV) {
       delete win.__magneticCV;
     }
     delete win.__magneticDepthSurge;
