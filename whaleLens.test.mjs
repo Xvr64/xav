@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildWhaleGeometry, SPINE_NODES } from './whale3dAnatomy.ts';
 import { qAxisAngle } from './whale3dPose.ts';
 import { LOFTS, WIRE_FROM, lensComposite, meshLines, spineQuads } from './whaleLensShader.ts';
-import { BODY_POINTS, CLOSE, EYE_FACES, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, eyeSeen, gapTo, holdOn, lengthIn, newBody, liftTime, newEye, newLens, openRegion, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, wayAt } from './whaleLensGate.ts';
+import { BODY_POINTS, CLOSE, EYE_FACES, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, LEAST_ROOM, SPINE, besideWords, clearRun, clearStretch, createTouchGate, createTurn, drift, eyeSeen, gapTo, holdOn, lengthIn, newBody, liftTime, newEye, newLens, openRegion, roomAt, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, wayAt } from './whaleLensGate.ts';
 
 /** The nearer way between two turns, asked afresh each time: what throws a whale over as the two pass opposite. */
 const nearer = (a, b, t) => {
@@ -133,6 +133,29 @@ test('the open water is the largest place without words, wherever the page leave
     assert.ok(spineAt(b, run[1]).x <= w - 16);
     assert.equal(clearRun(level(20, w + 200, water.top - 40), [], w, h, 16, 0, water), null, 'over the words');
   }
+});
+
+test('without open water a lens keeps to the stretch clear of the words, and has none when they cover the animal', () => {
+  // Safari's bars leave this much of the same page: a whale heading down from the right, its head behind the second entry
+  const [w, h] = [390, 664], copy = lines(390).map((l) => ({ ...l, top: l.top - 11 }));
+  const down = (x0, y0, x1, y1) => { const b = newBody(); for (let n = 0; n < SPINE; n++) b.set([x0 + ((x1 - x0) * n) / (SPINE - 1), y0 + ((y1 - y0) * n) / (SPINE - 1), 55 * Math.sin((Math.PI * n) / (SPINE - 1))], n * 3); return b; };
+  const body = down(60, 630, 420, 380), found = clearStretch(body, copy, w, h, 84);
+  assert.ok(found && found.way[0] > 20, `never the head: ${found?.way}`);
+  let last = null;
+  for (let n = found.way[0]; n <= found.way[1]; n += 0.1) {
+    const p = besideWords(body, n, copy), r = roomAt(copy, p.x, p.y);
+    assert.ok(r >= LEAST_ROOM - 2, `${r} at node ${n}`);
+    for (const l of copy) assert.ok(Math.hypot(Math.max(l.left - p.x, 0, p.x - l.left - l.width), Math.max(l.top - p.y, 0, p.y - l.top - l.height)) >= r + 11.9);
+    assert.ok(holdOn(body, p.x, p.y).off === 0, 'on the animal');
+    if (last) assert.ok(Math.hypot(p.x - last.x, p.y - last.y) < 4, `a jump at ${n}`);
+    last = p;
+  }
+  assert.equal(clearStretch(down(30, 560, 330, 500), copy, w, h, 84), null, 'all of it behind the entry');
+  assert.equal(clearStretch(newBody(), copy, w, h, 84), null);
+  // Where a finger can open it (22 px from any line) there is always room for a small one, clear of the line
+  const line = [{ left: 0, top: 100, width: 300, height: 20 }];
+  for (let d = 20; d < 200; d++) { const r = roomAt(line, 150, 120 + d); assert.ok(r >= 16 && r <= d - 4, `${r} at ${d}`); }
+  assert.equal(roomAt(line, 150, 110), 0);
 });
 
 test('the whale comes nearer as the water allows, and never shrinks', () => {

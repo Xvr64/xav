@@ -72,6 +72,49 @@ export function clearRun(body: Body, copy: readonly Box[], width: number, height
   return best && best[1] > best[0] ? best : null;
 }
 
+// ---- Where the page has no open water: only beside the words --------------------------------------
+
+/** What its ragged edge reaches past the lens, and the smallest one that is still a lens (CSS px). */
+const EDGE = 12, SMALLEST = 16;
+/** The widest lens at (x, y) that leaves every line of copy clear (CSS px; 0 on one). */
+export function roomAt(copy: readonly Box[], x: number, y: number): number {
+  let d = Infinity;
+  for (const r of copy) d = Math.min(d, Math.hypot(Math.max(r.left - x, 0, x - r.left - r.width), Math.max(r.top - y, 0, y - r.top - r.height)));
+  return Math.max(0, d - EDGE, Math.min(SMALLEST, d - 4));
+}
+/** Across the animal at a node, the place with the most room: it leans off the spine, away from the words, without a jump. */
+export function besideWords(body: Body, node: number, copy: readonly Box[]): { x: number; y: number } {
+  const p = spineAt(body, node), n = Math.round(clamp(node, 1, SPINE - 2)), dx = body[n * 3 + 3] - body[n * 3 - 3], dy = body[n * 3 + 4] - body[n * 3 - 2];
+  const i = Math.min(SPINE - 2, Math.floor(clamp(node, 0, SPINE - 1))), thick = body[i * 3 + 2] + (body[i * 3 + 5] - body[i * 3 + 2]) * (node - i), long = Math.hypot(dx, dy) || 1;
+  const rooms = ACROSS.map((k) => roomAt(copy, p.x - (dy / long) * thick * k, p.y + (dx / long) * thick * k)), most = Math.max(...rooms);
+  let sum = 0, off = 0;
+  ACROSS.forEach((k, j) => { const w = Math.exp((rooms[j] - most) / 5); sum += w; off += w * k; });
+  return { x: p.x - (dy / long) * thick * (off / sum), y: p.y + (dx / long) * thick * (off / sum) };
+}
+const ACROSS = [-0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7];
+/** Room enough to be worth opening for, and on screen by this much (CSS px). */
+export const LEAST_ROOM = 34;
+const ON_SCREEN = 28;
+/**
+ * The stretch of the animal clear of the copy, and how much of it a lens of radius `r` shows there:
+ * the one that shows most, or with `near` the one nearest that node, which a lens is already on.
+ */
+export function clearStretch(body: Body, copy: readonly Box[], width: number, height: number, r: number, near?: number): { way: [number, number]; open: number } | null {
+  let best: { way: [number, number]; open: number } | null = null, score = -Infinity, from = -1, open = 0, last = { x: 0, y: 0 };
+  for (let n = 3; n <= SPINE - 4; n++) {
+    const p = n <= SPINE - 5 ? besideWords(body, n, copy) : null, room = p ? roomAt(copy, p.x, p.y) : 0;
+    if (p && room >= LEAST_ROOM && p.x >= ON_SCREEN && p.x <= width - ON_SCREEN && p.y >= ON_SCREEN && p.y <= height - ON_SCREEN) {
+      if (from < 0) { from = n; open = 0; } else open += Math.min(room, r, body[n * 3 + 2]) * Math.hypot(p.x - last.x, p.y - last.y);
+      last = p;
+    } else if (from >= 0) {
+      const way: [number, number] = [from, n - 1], s = near === undefined ? open : -Math.max(0, way[0] - near, near - way[1]);
+      if (way[1] > way[0] && s > score) { best = { way, open }; score = s; }
+      from = -1;
+    }
+  }
+  return best;
+}
+
 // ---- On a phone: the whale comes up into the open water -------------------------------------------
 
 /**
