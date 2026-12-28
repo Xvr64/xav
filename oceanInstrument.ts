@@ -19,7 +19,7 @@ import {
   waveSpeed, type Plankter, type Tail, type Water, type Way
 } from './instrumentScore';
 import { registerFilm } from './moments';
-import { fixedCopy, readingZones, whaleStage } from './oceanDirection';
+import { READING_ZONES_EVENT, fixedCopy, readingZones, whaleStage } from './oceanDirection';
 import { GLYPH, TONE, joinPlankton, refreshGuests, type AddLight, type PlanktonGuest } from './plankton';
 import { cellHash } from './planktonLife';
 import { seaFilm } from './seaFilm';
@@ -39,6 +39,8 @@ interface Light {
 /** What the visitor has made of it lasts as long as the visit: leaving the chapter does not undo it. */
 let score: Light[] | null = null;
 let scoreFor = '';
+/** When they were last given places (seconds). */
+let placed = -Infinity;
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const ease = (v: number) => { const t = clamp01(v); return t * t * t * (t * (t * 6 - 15) + 10); };
@@ -176,6 +178,7 @@ export function arrive(host: { changed(): void }): MomentScene {
       score = [];
       for (const [step, rung] of before) { const l = place(step, rung, -Infinity); if (l) score.push(l); }
       scoreFor = key;
+      placed = seconds();
     }
   };
 
@@ -348,6 +351,9 @@ export function arrive(host: { changed(): void }): MomentScene {
   const onHide = () => { if (document.hidden) hush(); };
   const onMotion = () => { hush(); choose(null); begin(0); whaleStage.refresh?.(); refreshGuests(); };
   const onResize = () => { lay(); drummer.beat(water, top, beat, null); changed(); };
+  // On another screen the words are found a moment after it: lights that have just been given places
+  // among the old ones are given them again. At any other time a visitor's lights stay where they are
+  const onWords = () => { if (seconds() - placed < 2) scoreFor = ''; onResize(); };
 
   lay();
   if (still()) begin(0);
@@ -364,6 +370,7 @@ export function arrive(host: { changed(): void }): MomentScene {
   document.addEventListener('focusout', onBlur);
   document.addEventListener('visibilitychange', onHide);
   addEventListener('resize', onResize);
+  addEventListener(READING_ZONES_EVENT, onWords);
   motion.addEventListener('change', onMotion);
   const quiet = onDecodeSoundChange(() => host.changed());
   const unfilm = registerFilm('instrument', {
@@ -384,6 +391,7 @@ export function arrive(host: { changed(): void }): MomentScene {
       document.removeEventListener('focusout', onBlur);
       document.removeEventListener('visibilitychange', onHide);
       removeEventListener('resize', onResize);
+      removeEventListener(READING_ZONES_EVENT, onWords);
       motion.removeEventListener('change', onMotion);
       quiet();
       unfilm();

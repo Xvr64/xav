@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { globeZone, heroZone, readingZones } from './oceanDirection';
+import { globeZone, heroZone, READING_ZONES_EVENT, readingZones } from './oceanDirection';
 
 // ============================================================================
 // READING ZONES — where the page's reading text sits on screen
@@ -45,6 +45,7 @@ export const ReadingZoneTracker: React.FC = React.memo(() => {
       });
       docRects = next;
       generation++;
+      window.dispatchEvent(new Event(READING_ZONES_EVENT));
     };
     const read = () => {
       const sy = window.scrollY;

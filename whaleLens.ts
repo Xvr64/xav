@@ -24,7 +24,7 @@ import { ambientCamera } from './ambientWhaleScene';
 import type { MomentScene } from './momentHost';
 import { registerFilm } from './moments';
 import { gestureClaims, type GestureEvent } from './magneticCVState';
-import { fixedCopy, readingZones, whaleStage } from './oceanDirection';
+import { READING_ZONES_EVENT, fixedCopy, readingZones, whaleStage } from './oceanDirection';
 import { isOpenWaterClick } from './sonarPing';
 import { PART_FLIPPER_L, PART_FLIPPER_R, EYE_S, PART_FLUKE, SPINE_NODES, type V3, bottomAt, buildWhaleGeometry, eyeY, halfWidthAt, topAt } from './whale3dAnatomy';
 import { orientWhale, qRotate, skinFrames, skinVertex, vNorm } from './whale3dPose';
@@ -824,6 +824,8 @@ export function arrive(_host: { changed(): void }): MomentScene {
   document.addEventListener('focusout', onFocus, on);
   motion.addEventListener('change', drop, on);
   addEventListener('resize', lift.up, on);
+  // On another screen the words are found a moment after it, and the water is where they are not
+  addEventListener(READING_ZONES_EVENT, lift.up, on);
   gestureClaims.add(claim);
   // The whale is in its place before the lens looks for it
   lift.up();
