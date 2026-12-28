@@ -74,19 +74,39 @@ export function clearRun(body: Body, copy: readonly Box[], width: number, height
 
 // ---- On a phone: the whale comes up into the open water -------------------------------------------
 
-/** The least water worth coming up into (CSS px). */
-const ROOM = { width: 200, height: 130 };
 /**
- * The open water beside a short list on a phone: right of its words, from just above it down to the
- * title that follows. Null when the page has none here (a phone on its side, a list as wide as the screen).
+ * The largest stretch of the screen with no words in it, wide and tall enough for a lens of radius
+ * `r`: beside a short list, or under the last line, wherever this page leaves it on this screen.
+ * Null when there is none, and on a phone on its side.
  */
-export function waterBeside(list: Box, words: readonly Box[], below: number, width: number, height: number): Box | null {
-  if (height <= width || !(below > list.top)) return null;
-  let left = list.left;
-  for (const w of words) if (w.top + w.height > list.top && w.top < list.top + list.height) left = Math.max(left, w.left + w.width);
-  const box = { left: left + 14, top: list.top - 20, width: width - left - 14, height: below - list.top + 20 };
-  return box.width >= ROOM.width && box.height >= ROOM.height ? box : null;
+export function openRegion(words: readonly Box[], width: number, height: number, r: number): Box | null {
+  if (height <= width) return null;
+  const least = { width: r * 2.4, height: r * 1.8 };
+  const tops = [0, ...words.map((w) => w.top + w.height)], ends = [height, ...words.map((w) => w.top)];
+  let best: Box | null = null;
+  for (const top of tops) for (const end of ends) {
+    if (top < 0 || end > height || end - top < least.height) continue;
+    // What lies between the two leaves gaps: before, between and after its words
+    let from = 0;
+    const gap = (to: number) => {
+      const left = from + (from > 0 ? ASIDE : 0), wide = to - (to < width ? ASIDE : 0) - left;
+      if (wide >= least.width && (!best || wide * (end - top) > best.width * best.height)) best = { left, top, width: wide, height: end - top };
+    };
+    for (const w of words.filter((w) => w.top < end && w.top + w.height > top).sort((a, b) => a.left - b.left)) {
+      if (w.left > from) gap(w.left);
+      from = Math.max(from, w.left + w.width);
+    }
+    if (from < width) gap(width);
+  }
+  return best;
 }
+/** Between the end of a line and the water beside it (CSS px). */
+const ASIDE = 14;
+/** How much of a band's height the animal fills, how much nearer than its own way it comes for that, and how much of the width it may run past. */
+const FILLS = 0.8, NEARER = 1.4, LONGEST = 2.2;
+/** Its length on screen in that water (CSS px): never less than `own`, the length it has on its way. `thick` is its height for a length of one. */
+export const lengthIn = (water: Box, own: number, thick: number): number =>
+  Math.max(own, Math.min((water.height * FILLS) / thick, water.width * LONGEST, own * NEARER));
 /** Seconds to swim there: longer the further it must turn (radians), never faster than it can. */
 export const liftTime = (turn: number): number => 2.8 + 3.2 * clamp(turn / Math.PI, 0, 1);
 /** And back to its own way, quicker. */
@@ -134,8 +154,8 @@ export const FADE = 0.12;
 const WIRE_IN = 0.34;
 const WIRE_AFTER = 0.16;
 
-/** An eye in the lens: how much of it has come in (0 … 1), and how far inside the rim all of it was last (px). */
-export interface EyeIn { there: number; slack: number }
+/** An eye in the lens: how much of it has come in (0 … 1), how far inside the rim all of it was last (px), and whether the head has turned it out of sight. */
+export interface EyeIn { there: number; slack: number; away: boolean }
 export interface Lens {
   x: number; y: number;
   /** Radius, CSS px; how far the wire has opened at its heart; how much of the whole is there (0 … 1). */
@@ -144,7 +164,7 @@ export interface Lens {
   eyes: [EyeIn, EyeIn];
   from: number; to: number; t: number; over: number;
 }
-export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, there: 1, eyes: [{ there: 0, slack: NaN }, { there: 0, slack: NaN }], from: 0, to: 0, t: 0, over: GROW });
+export const newLens = (): Lens => ({ x: 0, y: 0, r: 0, wire: 0, there: 1, eyes: [{ there: 0, slack: NaN, away: false }, { there: 0, slack: NaN, away: false }], from: 0, to: 0, t: 0, over: GROW });
 
 /** Set out for another radius from wherever it is now. */
 export function sizeLens(l: Lens, to: number, over = to > 0 ? GROW : CLOSE): void {
@@ -174,17 +194,52 @@ export const newEye = (): Eye => new Float32Array(8).fill(NaN);
 export const EYE_WITHIN = 0.9;
 const EYE_IN = 0.16;
 export const EYE_OUT = 0.07;
+/** How squarely its flank must face the visitor (a cosine): under this the head's own curve covers part of the eye. It comes back a little later than it goes. */
+export const EYE_FACES = 0.56;
+const EYE_BACK = 0.62;
+/** A flipper this near the eye, in front of it, is taken for already there (CSS px). */
+const EYE_CLEAR = 2;
+/**
+ * How well an eye can be seen, on the scale of EYE_FACES: how squarely its flank faces the visitor
+ * (`square`), or less when a flipper in front of it is `gap` px from its edge (below 0: over it).
+ */
+export const eyeSeen = (square: number, gap: number): number => Math.min(square, EYE_FACES + (gap - EYE_CLEAR) * 0.02);
+/** From an eye to a shape on screen, given as its outline (CSS px); below 0 the shape is over part of it. */
+export function gapTo(eye: Eye, outline: readonly (readonly [number, number])[]): number {
+  let gap = Infinity;
+  // Its two corners, its two lids and its middle
+  for (let k = 0; k < 10; k += 2) {
+    const x = k < 8 ? eye[k] : (eye[0] + eye[2]) / 2, y = k < 8 ? eye[k + 1] : (eye[1] + eye[3]) / 2;
+    let least = Infinity, within = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const [ax, ay] = outline[j], [bx, by] = outline[i], dx = bx - ax, dy = by - ay, q = dx * dx + dy * dy;
+      const t = q > 0 ? clamp(((x - ax) * dx + (y - ay) * dy) / q, 0, 1) : 0;
+      least = Math.min(least, Math.hypot(x - ax - dx * t, y - ay - dy * t));
+      if ((ay > y) !== (by > y) && x < ax + (dx * (y - ay)) / dy) within = !within;
+    }
+    gap = Math.min(gap, within ? -least : least);
+  }
+  // A thin one, edge on, lies between them: it crosses the eye from corner to corner or from lid to lid
+  const turn = (ax: number, ay: number, bx: number, by: number, x: number, y: number) => (bx - ax) * (y - ay) - (by - ay) * (x - ax) > 0;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) for (const k of [0, 4]) {
+    const [ax, ay] = outline[j], [bx, by] = outline[i], [px, py, qx, qy] = eye.subarray(k, k + 4);
+    if (turn(ax, ay, bx, by, px, py) !== turn(ax, ay, bx, by, qx, qy) && turn(px, py, qx, qy, ax, ay) !== turn(px, py, qx, qy, bx, by)) gap = Math.min(gap, 0);
+  }
+  return gap;
+}
 /**
  * The eye is the lens's only while all of it is inside; until then it stays characters. It comes in
  * over a few frames, and sets out again as soon as the rim, at the speed it is coming, would reach
- * it before it had faded.
+ * it before it had faded. An eye the head is turning out of sight, or a
+ * flipper is coming over, goes the same way (`facing`, eyeSeen).
  */
-export function stepEye(l: Lens, dt: number, whale: 0 | 1, eye: Eye): number {
+export function stepEye(l: Lens, dt: number, whale: 0 | 1, eye: Eye, facing = 1): number {
   const e = l.eyes[whale];
   let far = 0;
   for (let k = 0; k < 8; k += 2) far = Math.max(far, Math.hypot(eye[k] - l.x, eye[k + 1] - l.y));
   const slack = l.r - far, closing = dt > 0 && e.slack > slack ? (e.slack - slack) / dt : 0;
-  const whole = slack >= l.r * (1 - EYE_WITHIN) && slack > closing * EYE_OUT * 1.2;
+  e.away = facing < (e.away ? EYE_BACK : EYE_FACES);
+  const whole = !e.away && slack >= l.r * (1 - EYE_WITHIN) && slack > closing * EYE_OUT * 1.2;
   e.slack = slack;
   return (e.there = slack >= 0 ? clamp(e.there + (whole ? dt / EYE_IN : -dt / EYE_OUT), 0, 1) : 0);
 }

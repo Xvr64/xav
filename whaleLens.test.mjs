@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildWhaleGeometry, SPINE_NODES } from './whale3dAnatomy.ts';
 import { qAxisAngle } from './whale3dPose.ts';
 import { LOFTS, WIRE_FROM, lensComposite, meshLines, spineQuads } from './whaleLensShader.ts';
-import { BODY_POINTS, CLOSE, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, holdOn, newBody, liftTime, newEye, newLens, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, waterBeside, wayAt } from './whaleLensGate.ts';
+import { BODY_POINTS, CLOSE, EYE_FACES, EYE_OUT, EYE_WITHIN, FADE, GROW, HOLD_MS, SPINE, clearRun, createTouchGate, createTurn, drift, eyeSeen, gapTo, holdOn, lengthIn, newBody, liftTime, newEye, newLens, openRegion, sizeLens, spineAt, stepEye, stepLens, stepLift, swim, wayAt } from './whaleLensGate.ts';
 
 /** The nearer way between two turns, asked afresh each time: what throws a whale over as the two pass opposite. */
 const nearer = (a, b, t) => {
@@ -106,19 +106,41 @@ test('the way along the spine keeps to what can be seen, and to open water when 
   for (let t = 0; t < 1; t += 0.01) assert.ok(drift(t + 0.01) > drift(t), 'never back');
 });
 
-test('on a phone the open water is right of the first tool list, down to the next title', () => {
-  const list = { left: 20, top: 400, width: 350, height: 92 };
-  const words = [{ left: 20, top: 404, width: 84, height: 14 }, { left: 20, top: 470, width: 40, height: 14 }, { left: 20, top: 600, width: 270, height: 30 }];
-  const water = waterBeside(list, words, 604, 390, 844);
-  assert.deepEqual(water, { left: 118, top: 380, width: 272, height: 224 });
-  // The spine is only followed inside it
-  const b = level(60, 560, 500), run = clearRun(b, [], 390, 844, 16, 0, water);
-  assert.ok(spineAt(b, run[0]).x >= 118 && spineAt(b, run[1]).x <= 374);
-  assert.equal(clearRun(level(60, 560, 700), [], 390, 844, 16, 0, water), null, 'under the title');
-  // None to come up into: a phone on its side, a list as wide as the screen, titles too close
-  assert.equal(waterBeside(list, words, 604, 844, 390), null);
-  assert.equal(waterBeside(list, [{ left: 20, top: 420, width: 300, height: 14 }], 604, 390, 844), null);
-  assert.equal(waterBeside(list, words, 500, 390, 844), null);
+/** The lines of the Work chapter at rest, as the page lays them out (left, top, right, bottom). */
+const LINES = {
+  390: [[326, 35, 370, 55], [20, 63, 235, 102], [20, 199, 54, 218], [20, 235, 300, 264], [20, 272, 302, 297], [20, 297, 312, 322], [20, 322, 110, 347], [20, 363, 293, 383], [20, 465, 54, 484], [20, 500, 284, 529], [20, 546, 137, 566], [20, 574, 365, 600], [20, 600, 245, 625], [20, 641, 310, 660]],
+  430: [[364, 38, 408, 58], [22, 70, 238, 109], [22, 206, 56, 225], [22, 241, 302, 270], [22, 278, 388, 304], [22, 304, 302, 329], [22, 345, 295, 364], [22, 446, 56, 465], [22, 482, 286, 511], [22, 527, 139, 547], [22, 555, 367, 581], [22, 581, 247, 606], [22, 622, 312, 641]],
+  320: [[256, 31, 300, 51], [20, 55, 235, 94], [20, 191, 54, 210], [20, 226, 300, 256], [20, 264, 264, 339], [20, 355, 292, 375], [20, 457, 54, 476], [20, 492, 284, 522], [20, 538, 137, 558], [20, 566, 245, 642], [20, 658, 219, 678], [20, 678, 94, 697]],
+  768: [[684, 41, 728, 61], [157, 252, 372, 291], [40, 419, 74, 438], [157, 412, 437, 441], [157, 449, 440, 525], [509, 419, 592, 509], [40, 614, 74, 633], [157, 607, 421, 636], [157, 652, 274, 672], [157, 680, 468, 731], [509, 614, 601, 680]]
+};
+const lines = (w) => LINES[w].map(([left, top, right, bottom]) => ({ left, top, width: right - left, height: bottom - top }));
+
+test('the open water is the largest place without words, wherever the page leaves it', () => {
+  assert.deepEqual(openRegion(lines(390), 390, 844, 84), { left: 0, top: 660, width: 390, height: 184 });
+  assert.deepEqual(openRegion(lines(430), 430, 932, 84), { left: 0, top: 641, width: 430, height: 291 });
+  assert.deepEqual(openRegion(lines(768), 768, 1024, 150), { left: 0, top: 731, width: 768, height: 293 });
+  // None to come up into: phones that end with the list, and one on its side
+  assert.equal(openRegion(lines(320), 320, 740, 84), null);
+  assert.equal(openRegion(lines(390), 390, 664, 84), null);
+  assert.equal(openRegion(lines(390), 844, 390, 84), null);
+  // Beside a short list, when that is where it is
+  const list = [[20, 0, 370, 390], [20, 404, 104, 424], [20, 450, 80, 470], [20, 604, 370, 844]].map(([left, top, right, bottom]) => ({ left, top, width: right - left, height: bottom - top }));
+  assert.deepEqual(openRegion(list, 390, 844, 84), { left: 118, top: 390, width: 272, height: 214 });
+  // It is empty, and the spine is only followed inside it
+  for (const [w, h, r] of [[390, 844, 84], [430, 932, 84], [768, 1024, 150]]) {
+    const water = openRegion(lines(w), w, h, r), b = level(20, w + 200, water.top + water.height / 2), run = clearRun(b, [], w, h, 16, 0, water);
+    for (const l of lines(w)) assert.ok(l.top + l.height <= water.top || l.top >= water.top + water.height);
+    assert.ok(spineAt(b, run[1]).x <= w - 16);
+    assert.equal(clearRun(level(20, w + 200, water.top - 40), [], w, h, 16, 0, water), null, 'over the words');
+  }
+});
+
+test('the whale comes nearer as the water allows, and never shrinks', () => {
+  const length = (w, h, own) => lengthIn({ left: 0, top: 0, width: w, height: h }, own, 0.243);
+  assert.ok(length(390, 184, 509) > 509 && length(390, 184, 509) * 0.243 <= 184 * 0.81);
+  assert.ok(length(430, 291, 561) > length(390, 184, 509));
+  assert.ok(length(430, 900, 561) <= 561 * 1.4 + 1e-9);
+  assert.equal(length(390, 100, 509), 509);
 });
 
 test('the whale swims up and back without a jump, slower the further it turns', () => {
@@ -195,6 +217,13 @@ test('the eye is drawn whole or not at all, and never pops', () => {
   assert.equal(stepEye(l, 1 / 30, 1, newEye()), 0);
   assert.equal(stepEye(l, 1 / 30, 0, eye(inside - 1)), 1);
   assert.ok(stepEye(l, 1 / 60, 0, eye(inside + 2)) < 1);
+  // A head turning away takes its eye with it, over a few frames, before its own curve covers it; at the edge it does not flicker
+  const turned = { ...newLens(), x: 200, y: 300, r: 84 }, seenThen = [];
+  for (let i = 0; i < 20; i++) stepEye(turned, 1 / 30, 0, eye(0), 0.9);
+  for (let i = 0; i < 12; i++) seenThen.push(stepEye(turned, 1 / 30, 0, eye(0), EYE_FACES + (i % 2 ? 0.02 : -0.01)));
+  assert.ok(seenThen[0] > 0 && seenThen[0] < 1 && seenThen.slice(3).every((e) => e === 0), seenThen.join());
+  for (let i = 0; i < 20; i++) stepEye(turned, 1 / 30, 0, eye(0), 0.9);
+  assert.equal(turned.eyes[0].there, 1, 'and it is back when the head is');
   // Going by at the lens's own speeds and twice them, it has faded before the rim is there, over several frames
   for (const speed of [100, 250, 400, 800]) for (const fps of [30, 60]) {
     const by = { ...newLens(), x: 200, y: 300, r: 150 }, seen = [];
@@ -205,6 +234,18 @@ test('the eye is drawn whole or not at all, and never pops', () => {
     assert.ok(seen[gone][1] > -speed / fps && gone - top >= Math.floor(EYE_OUT * fps), `${speed} px/s at ${fps}: ${gone - top} frames, ${seen[gone][1].toFixed(0)} px to spare`);
     for (const [e, slack] of seen) assert.ok(e === 0 || slack >= 0, 'never cut');
   }
+});
+
+test('a flipper in front of the eye hides all of it, from just before it touches it', () => {
+  const eye = Float32Array.of(180, 300, 220, 300, 200, 290, 200, 308);
+  const blade = (x, y = 200) => [[x, y], [x + 30, y], [x + 24, y + 200], [x + 6, y + 200]];
+  assert.ok(gapTo(eye, blade(185)) < 0, 'over its middle');
+  assert.ok(gapTo(eye, blade(190).map(([x, y]) => [190 + (x - 190) * 0.1, y])) <= 0, 'thin, between a corner and the middle');
+  assert.ok(Math.abs(gapTo(eye, [[230, 0], [260, 0], [260, 600], [230, 600]]) - 10) < 1e-9);
+  assert.equal(gapTo(eye, []), Infinity, 'none in front');
+  assert.equal(eyeSeen(0.9, Infinity), 0.9);
+  assert.equal(eyeSeen(0.3, 40), 0.3, 'turned away it is no better for a clear view');
+  assert.ok(eyeSeen(0.9, 0) < EYE_FACES && eyeSeen(0.9, -10) < EYE_FACES && eyeSeen(0.9, 20) > 0.7);
 });
 
 test('its own way goes nearer the eye and slower past it, and never back', () => {
