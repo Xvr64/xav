@@ -52,8 +52,11 @@ const STILL = 2 * STEP + 0.04;
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const still = () => motion.matches;
-// The still picture has nothing to hear: its control is not offered (terminal.css), and a sound that is on stops
-motion.addEventListener('change', () => { if (still() && decodeSoundEnabled()) disableDecodeSound(); });
+/** Whether the sound was turned on here: the Menu has the same switch, and what is chosen there is not ours to undo. */
+let ours = false;
+onDecodeSoundChange((on) => { if (!on) ours = false; });
+// The still picture has nothing to hear, and its control is not offered (terminal.css): what it turned on goes off with it
+motion.addEventListener('change', () => { if (still() && ours) disableDecodeSound(); });
 
 // --- The drummer ---------------------------------------------------------------------------------
 
@@ -343,7 +346,7 @@ export function arrive(host: { changed(): void }): MomentScene {
   };
   // A hidden tab has no frames: what was already handed to the sound is taken back here
   const onHide = () => { if (document.hidden) hush(); };
-  const onMotion = () => { choose(null); begin(0); whaleStage.refresh?.(); refreshGuests(); };
+  const onMotion = () => { hush(); choose(null); begin(0); whaleStage.refresh?.(); refreshGuests(); };
   const onResize = () => { lay(); drummer.beat(water, top, beat, null); changed(); };
 
   lay();
@@ -391,7 +394,7 @@ export function arrive(host: { changed(): void }): MomentScene {
       if (still() || document.hidden) { gone?.(); gone = null; }
     },
     press() {
-      if (decodeSoundEnabled()) disableDecodeSound(); else if (!still()) void enableDecodeSound();
+      if (decodeSoundEnabled()) disableDecodeSound(); else if (!still()) void enableDecodeSound().then((on) => { ours = on; });
     },
     key(e) {
       if (!score || !joined || still() || e.altKey || e.ctrlKey || e.metaKey) return false;

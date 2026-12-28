@@ -1160,7 +1160,6 @@ export function createAsciiOcean(canvas: HTMLCanvasElement): AsciiOcean {
     }
   };
 
-  /** `scroll` is the page; `lattice` is where the ocean's glyph lattice is (the page, plus the water's own momentum). */
   /** `scroll` is the water's depth, `lattice` where its glyphs stand, `leadPx` how far they run ahead of the page. */
   const draw = (scroll: number, lattice = scroll, leadPx = lattice - scroll, surface: SeaSurface | null = null) => {
     if (!gl || !glReady || !cells || !screen || !atlas) return;
