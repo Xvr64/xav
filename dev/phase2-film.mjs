@@ -1,7 +1,7 @@
 // One moment as a filmstrip: N frames at exact times on the moment's own clock (moments.ts,
 // registerFilm), on the real page, laid out as one contact sheet per width. Stills judge a motion's
 // composition and rhythm; they say nothing about its frame pacing.
-//   node dev/phase2.mjs film <skin|breach|instrument> [widths=1440,390] [frames=12] [from=0] [to=duration]
+//   node dev/phase2.mjs film <skin|breach|instrument|ship|song|shoal> [widths=1440,390] [frames=12] [from=0] [to=duration]
 import { browser, jpg, out, server } from './phase2-lib.mjs';
 import { launch, sleep } from './fable-cdp.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ export default async function film() {
     try {
       const has = `window.__moments?.['${moment}']`;
       // Moments load with their chapter: go to it first, then wait for its clock
-      const chapter = { skin: 'work', breach: 'contact', instrument: 'interests' }[moment];
+      const chapter = { skin: 'work', breach: 'contact', instrument: 'interests', ship: 'experience', song: 'languages', shoal: 'skills' }[moment];
       const arrive = `(()=>{const e=document.getElementById('${chapter}');scrollTo(0,Math.round(e.getBoundingClientRect().top+scrollY));})()`;
       for (let i = 0; i < 60 && !(await c.evaluate(`!!${has}`)); i++) { if (i % 10 === 0) await c.evaluate(arrive); await sleep(250); }
       assert.equal(await c.evaluate(`!!${has}`), true, `${moment} never registered a film: ${JSON.stringify(c.errors)}`);

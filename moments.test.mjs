@@ -19,7 +19,7 @@ test('a plain list is exactly what is on; signed names adjust the defaults', () 
 });
 
 test('a plus sign typed in the address adds to the defaults', () => {
-  assert.deepEqual(parseMoments('?moments=+breach', { skin: true, breach: false, instrument: false }), { skin: true, breach: true, instrument: false });
+  assert.deepEqual(parseMoments('?moments=+breach', { ...MOMENT_DEFAULTS, breach: false, instrument: false }), { ...MOMENT_DEFAULTS, breach: true, instrument: false });
   assert.deepEqual(parseOceanEffects('?ocean=+flow'), { ...OCEAN_EFFECT_DEFAULTS, flow: true });
 });
 

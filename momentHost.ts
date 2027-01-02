@@ -25,17 +25,23 @@ export interface MomentModule {
   arrive(host: { changed(): void }): MomentScene;
 }
 
-const HOMES: Record<Moment, string> = { skin: 'work', breach: 'contact', instrument: 'interests' };
+const HOMES: Record<Moment, string> = { skin: 'work', breach: 'contact', instrument: 'interests', ship: 'experience', song: 'languages', shoal: 'skills' };
 /** The chapter a visitor is most likely to come from: its neighbours fetch the moment ahead of it. */
 const NEAR: Record<Moment, readonly string[]> = {
   skin: ['experience', 'work', 'education'],
   breach: ['interests', 'contact'],
-  instrument: ['languages', 'interests', 'contact']
+  instrument: ['languages', 'interests', 'contact'],
+  ship: ['introduction', 'experience', 'work'],
+  song: ['skills', 'languages', 'interests'],
+  shoal: ['education', 'skills', 'languages']
 };
 const LOAD: Record<Moment, () => Promise<MomentModule>> = {
   skin: () => import('./whaleLens'),
   breach: () => import('./breach'),
-  instrument: () => import('./oceanInstrument')
+  instrument: () => import('./oceanInstrument'),
+  ship: () => import('./shipPassage'),
+  song: () => import('./whaleSong'),
+  shoal: () => import('./toolShoal')
 };
 
 const loaded: Partial<Record<Moment, Promise<MomentModule>>> = {};

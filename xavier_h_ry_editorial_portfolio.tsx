@@ -93,6 +93,7 @@ const Skills = () => (
         </div>
       ))}
     </div>
+    <MomentControl moment="shoal" text="call the shoal" hidden />
   </section>
 );
 
