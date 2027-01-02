@@ -52,7 +52,8 @@ async function sheet(cells, view, name) {
   const html = `<body style="margin:0;background:#000;display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:6px;font:14px monospace">${cells
     .map(({ t, file }) => `<div style="position:relative"><img style="display:block;width:${cellW}px;height:${cellH}px" src="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"><b style="position:absolute;left:6px;bottom:6px;color:#fff;background:#000a;padding:2px 5px">${t.toFixed(2)}s</b></div>`).join('')}`;
   const width = cols * (cellW + 6), height = Math.ceil(cells.length / cols) * (cellH + 6);
-  const c = await launch({ port: 9760 + Math.floor(Math.random() * 60), profile: `film-${Date.now()}` });
+  // By process, not by chance: films made side by side must not photograph each other's sheet
+  const c = await launch({ port: 9760 + (process.pid % 90), profile: `film-${Date.now()}` });
   try {
     await c.desktop(width, height);
     const file = resolve(out, name + '.html');
