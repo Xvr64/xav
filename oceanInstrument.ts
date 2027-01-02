@@ -14,9 +14,9 @@ import type { MomentScene } from './momentHost';
 import { ambientCamera } from './ambientWhaleScene';
 import { decodeSoundEnabled, disableDecodeSound, enableDecodeSound, onDecodeSoundChange } from './decodeAudio';
 import {
-  LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TAP_ENOUGH, TRAIL, TURN, astray, createScheduler, flashAt, glowIn, holdWay, lastsFor, pitchOf,
-  plankters, rungAt, rungForStep, settle, sinceStep, spotFor, strokeAt, swimOn, tune, turnAlong, voiceOf, waterFor, waveAt,
-  waveSpeed, type Plankter, type Tail, type Water, type Way
+  LEAD, MAX_LIGHTS, OPENING, STEP, STEPS, TAP_ENOUGH, TRAIL, TURN, astray, createScheduler, flashAt, glowIn, lastsFor, pitchOf,
+  plankters, rungAt, rungForStep, settle, sinceStep, spotFor, strokeAt, swimOn, tune, voiceOf, waterFor, waveAt,
+  waveSpeed, type Plankter, type Tail, type Water
 } from './instrumentScore';
 import { registerFilm } from './moments';
 import { READING_ZONES_EVENT, fixedCopy, readingZones, whaleStage } from './oceanDirection';
@@ -27,6 +27,7 @@ import { isOpenWaterClick } from './sonarPing';
 import { articulate, blendArticulation, orientWhale, qRotate, skinFrames, vNorm } from './whale3dPose';
 import type { V3 } from './whale3dAnatomy';
 import { whaleCrew, type WhaleCrew, type WhaleFrame } from './whaleCrew';
+import { holdWay, turnAlong, type Way } from './whaleWay';
 import { playWaterVoice, soundClock, stopWaterVoices } from './waterVoices';
 import { openWater } from './whaleEye';
 

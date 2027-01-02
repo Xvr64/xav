@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOTTOM, LEAD, MAX_LIGHTS, OPENING, OPEN_ENOUGH, RUNGS, STEP, STEPS, TURN, createScheduler, flashAt, pitchOf,
-  BEHIND_COPY, BEHIND_LABEL, DRUM, SWIM, TAP_ENOUGH, astray, glowIn, holdWay, lastsFor, swimOn, turnAlong, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt,
+  BEHIND_COPY, BEHIND_LABEL, DRUM, SWIM, TAP_ENOUGH, astray, glowIn, lastsFor, swimOn, plankters, rungAt, rungForStep, settle, sinceStep, spotFor, stepAt, strokeAt, tune, turnAt,
   voiceOf, waterFor, waveAt, waveSpeed
 } from './instrumentScore.ts';
 import { articulate, qAxisAngle, qMul, skinFrames } from './whale3dPose.ts';
 import { openWater } from './whaleEye.ts';
+import { holdWay, turnAlong } from './whaleWay.ts';
 
 /** The nearer way between two turns, asked afresh each time: what throws a whale over as the two pass opposite. */
 const nearer = (a, b, t) => {

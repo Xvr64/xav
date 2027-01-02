@@ -1,7 +1,7 @@
 // One moment as a filmstrip: N frames at exact times on the moment's own clock (moments.ts,
 // registerFilm), on the real page, laid out as one contact sheet per width. Stills judge a motion's
 // composition and rhythm; they say nothing about its frame pacing.
-//   node dev/phase2.mjs film <skin|breach|instrument> [widths=1440,390] [frames=12] [from=0] [to=duration]
+//   node dev/phase2.mjs film <skin|breach|instrument|ship|song|shoal> [widths=1440,390] [frames=12] [from=0] [to=duration]
 import { browser, jpg, out, server } from './phase2-lib.mjs';
 import { launch, sleep } from './fable-cdp.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ export default async function film() {
     try {
       const has = `window.__moments?.['${moment}']`;
       // Moments load with their chapter: go to it first, then wait for its clock
-      const chapter = { skin: 'work', breach: 'contact', instrument: 'interests' }[moment];
+      const chapter = { skin: 'work', breach: 'contact', instrument: 'interests', ship: 'experience', song: 'languages', shoal: 'skills' }[moment];
       const arrive = `(()=>{const e=document.getElementById('${chapter}');scrollTo(0,Math.round(e.getBoundingClientRect().top+scrollY));})()`;
       for (let i = 0; i < 60 && !(await c.evaluate(`!!${has}`)); i++) { if (i % 10 === 0) await c.evaluate(arrive); await sleep(250); }
       assert.equal(await c.evaluate(`!!${has}`), true, `${moment} never registered a film: ${JSON.stringify(c.errors)}`);
@@ -52,7 +52,8 @@ async function sheet(cells, view, name) {
   const html = `<body style="margin:0;background:#000;display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:6px;font:14px monospace">${cells
     .map(({ t, file }) => `<div style="position:relative"><img style="display:block;width:${cellW}px;height:${cellH}px" src="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"><b style="position:absolute;left:6px;bottom:6px;color:#fff;background:#000a;padding:2px 5px">${t.toFixed(2)}s</b></div>`).join('')}`;
   const width = cols * (cellW + 6), height = Math.ceil(cells.length / cols) * (cellH + 6);
-  const c = await launch({ port: 9760 + Math.floor(Math.random() * 60), profile: `film-${Date.now()}` });
+  // By process, not by chance: films made side by side must not photograph each other's sheet
+  const c = await launch({ port: 9760 + (process.pid % 90), profile: `film-${Date.now()}` });
   try {
     await c.desktop(width, height);
     const file = resolve(out, name + '.html');

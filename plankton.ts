@@ -11,12 +11,13 @@
  * It lies between the whales and the page's content and goes out over a line of copy (openWater,
  * whaleEye.ts), so it never lowers the contrast of anything there is to read.
  *
- * At Interests the same water is an instrument (oceanInstrument.ts): its lights and its wave are
- * drawn here too, as a guest in this loop and this draw call, with room of their own.
+ * Four chapters have a moment in this same water (moments.ts): the lights of the instrument, the
+ * ship, the song and the shoal are drawn here too, each as a guest in this loop and this draw call,
+ * with room of their own.
  */
 import { creation } from './creationTimeline';
 import { arrival } from './journeyEntry';
-import { moments } from './moments';
+import { WATER_MOMENTS, moments } from './moments';
 import { ambientWhalesLive, readingZones } from './oceanDirection';
 import { oceanEffects } from './oceanExperiments';
 import { CAPACITY, createPlankton, planktonStrength } from './planktonLife';
@@ -37,11 +38,15 @@ export function setPlanktonDepth(abyss: number) {
 
 /** The glyphs, mostly the small ones, and the three ages of a light: white-blue, cyan, deep blue. */
 const LIVES = ['·', '·', ':', '•', '+', '*'];
-/** And what a guest may draw besides: a call, the green-white of a placed light, the white of a struck one. */
-const GLYPHS = moments.instrument ? [...LIVES, '~'] : LIVES;
-const TONES = ['176, 244, 255', '104, 226, 240', '58, 132, 236', ...(moments.instrument ? ['150, 240, 228', '244, 252, 255'] : [])];
-export const GLYPH = { dot: 0, colon: 2, bullet: 3, plus: 4, star: 5, wave: 6 } as const;
-export const TONE = { pale: 0, cyan: 1, blue: 2, placed: 3, struck: 4 } as const;
+/** Whether anyone else will ever draw here. */
+const HOST = WATER_MOMENTS.some((m) => moments[m]);
+/** And what a guest may draw besides: marks of the page's own engraving, and a small fish in its two strokes. */
+const GLYPHS = HOST ? [...LIVES, '~', '-', '=', '#', '/', '|', '_', '.', "'", 'o', '>=>', '-=>'] : LIVES;
+const TONES = ['176, 244, 255', '104, 226, 240', '58, 132, 236', ...(HOST ? ['150, 240, 228', '244, 252, 255', '196, 216, 246', '140, 232, 226'] : [])];
+/** From this tone on they are ink, not light: no glow round them. */
+const INK = 5;
+export const GLYPH = { dot: 0, colon: 2, bullet: 3, plus: 4, star: 5, wave: 6, dash: 7, equals: 8, hash: 9, slash: 10, bar: 11, low: 12, stop: 13, tick: 14, ring: 15, fish: 16, fishOther: 17 } as const;
+export const TONE = { pale: 0, cyan: 1, blue: 2, placed: 3, struck: 4, ink: 5, sea: 6 } as const;
 const TILE = 26;
 
 function bakeSprites(dpr: number): HTMLCanvasElement {
@@ -50,17 +55,19 @@ function bakeSprites(dpr: number): HTMLCanvasElement {
   canvas.height = Math.ceil(TILE * dpr) * TONES.length;
   const ctx = canvas.getContext('2d')!;
   const size = Math.ceil(TILE * dpr);
-  ctx.font = `600 ${13 * dpr}px "IBM Plex Mono", ui-monospace, monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   TONES.forEach((tone, t) => GLYPHS.forEach((glyph, g) => {
     const x = (g + 0.5) * size, y = (t + 0.5) * size;
-    const halo = ctx.createRadialGradient(x, y, 0, x, y, size / 2);
-    halo.addColorStop(0, `rgba(${tone}, 0.42)`);
-    halo.addColorStop(0.35, `rgba(${tone}, 0.13)`);
-    halo.addColorStop(1, `rgba(${tone}, 0)`);
-    ctx.fillStyle = halo;
-    ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    if (t < INK) {
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, size / 2);
+      halo.addColorStop(0, `rgba(${tone}, 0.42)`);
+      halo.addColorStop(0.35, `rgba(${tone}, 0.13)`);
+      halo.addColorStop(1, `rgba(${tone}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    }
+    ctx.font = `600 ${(glyph[1] ? 9.5 : 13) * dpr}px "IBM Plex Mono", ui-monospace, monospace`;
     ctx.fillStyle = `rgb(${tone})`;
     ctx.fillText(glyph, x, y);
   }));
@@ -72,19 +79,31 @@ attribute vec2 aAt;
 attribute vec3 aLook;
 uniform vec3 uView;
 varying vec3 vLook;
+varying vec2 vTurn;
 void main() {
-  vLook = aLook;
+  vLook = vec3(aLook.x, floor(aLook.y), aLook.z);
+  float turn = fract(aLook.y) * 6.2832;
+  vTurn = vec2(cos(turn), sin(turn));
   gl_Position = vec4(aAt.x / uView.x * 2.0 - 1.0, 1.0 - aAt.y / uView.y * 2.0, 0.0, 1.0);
   gl_PointSize = uView.z;
 }`;
 const LIGHT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D uSprites;
 varying vec3 vLook;
+varying vec2 vTurn;
 void main() {
-  gl_FragColor = texture2D(uSprites, (vLook.yz + gl_PointCoord) / vec2(${GLYPHS.length}.0, ${TONES.length}.0)) * vLook.x;
+  vec2 at = gl_PointCoord - 0.5;
+  at = clamp(vec2(at.x * vTurn.x + at.y * vTurn.y, at.y * vTurn.x - at.x * vTurn.y) + 0.5, 0.0, 1.0);
+  gl_FragColor = texture2D(uSprites, (floor(vLook.yz + 0.5) + at) / vec2(${GLYPHS.length}.0, ${TONES.length}.0)) * vLook.x;
 }`;
 
+/** A glyph's fraction is how far round it is turned (0 upright … 1 once round, clockwise). */
+export const turned = (glyph: number, radians: number): number => glyph + Math.min(0.999, (((radians / (2 * Math.PI)) % 1) + 1) % 1);
 export type AddLight = (x: number, y: number, light: number, glyph: number, tone: number) => void;
 /** Someone else's lights in this water, for as long as they stay. They have no loop and no canvas of their own. */
 export interface PlanktonGuest {
@@ -95,7 +114,7 @@ export interface PlanktonGuest {
 /** While a guest plays, the farther whale's tail stirs a cloud of its own, dimmed to this: one event in the water at a time. */
 const AWAY_LIGHT = 0.3;
 /** Lights kept for guests, beyond the plankton's own: neither ever goes out to make room for the other. */
-export const GUEST_LIGHTS = 1300;
+export const GUEST_LIGHTS = 3000;
 const guests = new Set<PlanktonGuest>();
 let wakeGuests: (() => void) | null = null;
 /** Join the water; null where there is none (`?ocean=none`, no WebGL). Returns how to leave it. */
@@ -188,13 +207,13 @@ export function mountPlankton(): () => void {
   canvas.setAttribute('aria-hidden', 'true');
   canvas.width = canvas.height = 1;
   const capacity = innerWidth < 768 ? 560 : CAPACITY;
-  const lights = createLights(canvas, capacity + (moments.instrument ? GUEST_LIGHTS + capacity / 2 : 0), () => still());
+  const lights = createLights(canvas, capacity + (HOST ? GUEST_LIGHTS + capacity / 2 : 0), () => still());
   if (!lights) return () => {};
   document.body.appendChild(canvas);
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const life = createPlankton(capacity);
-  const away = moments.instrument ? createPlankton(capacity / 2) : null;
+  const away = HOST ? createPlankton(capacity / 2) : null;
   let dpr = 1, strength = 0, frame = 0, last = 0, lastScroll = seaLattice(), drawn = false, sized = false;
   const hand = { x: NaN, y: NaN, px: NaN, py: NaN };
   const nodes = new Float64Array(2 * 48 * 2).fill(NaN);
@@ -341,7 +360,7 @@ export function mountPlankton(): () => void {
   for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, onTouch, { passive: true });
   document.addEventListener('pointerout', onOut, { passive: true });
   addEventListener('resize', onResize);
-  if (moments.instrument) addEventListener('scroll', onScroll, { passive: true });
+  if (HOST) addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('visibilitychange', sync);
   motion.addEventListener('change', sync);
 

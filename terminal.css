@@ -760,6 +760,8 @@ body {
 /* A language read first in its own script (nativeScript.ts): laid over the English word, which
    keeps the line's place. The system's own book faces carry the alphabets Newsreader does not. */
 .lang-row .lang-name[data-native] { position: relative; }
+/* A name that can be heard (whaleSong.ts) */
+.lang-name [role='button'] { cursor: pointer; }
 .native-name { position: absolute; inset: 0; pointer-events: none; user-select: none; white-space: nowrap; }
 .native-script {
   position: absolute;
@@ -899,6 +901,8 @@ body {
 .interest-sound > * { grid-column: c / end; justify-self: start; }
 /* The still picture has nothing to hear. The line keeps its place, so nothing below it moves */
 @media (prefers-reduced-motion: reduce) { .interest-sound { visibility: hidden; } }
+/* Nor has the still school anywhere to go */
+@media (prefers-reduced-motion: reduce) { #skills .moment-control { display: none; } }
 .text-control--bare:hover {
   border-color: transparent;
   text-decoration-color: currentColor;
@@ -926,7 +930,7 @@ body {
   transition: text-decoration-color 160ms, color 160ms;
 }
 .terminal-portfolio a:hover { text-decoration-color: currentColor; }
-.terminal-portfolio :is(a, button):focus-visible { outline: 1px solid currentColor; outline-offset: 6px; }
+.terminal-portfolio :is(a, button, .lang-name [role='button']):focus-visible { outline: 1px solid currentColor; outline-offset: 6px; }
 
 /* ---------------------------------------------------------------------------
    Tablet: keep the grid, relax the offsets
@@ -1457,8 +1461,10 @@ body {
   pointer-events: none;
   z-index: 5;
 }
+/* The shadow of a ship far above (shipPassage.ts): over the whales, under the lights and the words */
+.ship-shadow { position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none; will-change: transform; }
 @media print {
-  .plankton { display: none !important; }
+  .plankton, .ship-shadow { display: none !important; }
 }
 
 .lantern-halo {

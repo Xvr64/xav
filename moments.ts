@@ -6,15 +6,20 @@ import { parseSwitches } from './oceanExperiments.ts';
  *   skin        Work: a lens over the whale shows how it is made (whaleLens.ts)
  *   breach      past Contact: back up through the whole ocean to the cover (breach.ts)
  *   instrument  Interests: the water is a sequencer anyone can play (oceanInstrument.ts)
+ *   ship        Experience: a cargo ship crosses the surface far above, once (shipPassage.ts)
+ *   song        Languages: a language chosen is heard, and drawn, in the water (whaleSong.ts)
+ *   shoal       Skills: one school of fish goes to the tool pointed at (toolShoal.ts)
  *
  * `MOMENT_DEFAULTS` is what the site ships. The address bar overrides it, on the live site too, in
  * the grammar of `?ocean=`: `?moments=none` is the page without them, `?moments=breach` only that one.
  */
-export type Moment = 'skin' | 'breach' | 'instrument';
+export type Moment = 'skin' | 'breach' | 'instrument' | 'ship' | 'song' | 'shoal';
 export type Moments = Record<Moment, boolean>;
 
-export const MOMENTS: readonly Moment[] = ['skin', 'breach', 'instrument'];
-export const MOMENT_DEFAULTS: Moments = { skin: true, breach: true, instrument: true };
+export const MOMENTS: readonly Moment[] = ['skin', 'breach', 'instrument', 'ship', 'song', 'shoal'];
+export const MOMENT_DEFAULTS: Moments = { skin: true, breach: true, instrument: true, ship: true, song: true, shoal: true };
+/** The moments drawn with the water's own lights (plankton.ts). */
+export const WATER_MOMENTS: readonly Moment[] = ['instrument', 'ship', 'song', 'shoal'];
 
 export const parseMoments = (search: string, defaults: Moments = MOMENT_DEFAULTS): Moments =>
   parseSwitches(search, 'moments', MOMENTS, defaults);

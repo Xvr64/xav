@@ -22,25 +22,32 @@ export interface MomentScene {
   label?(): string | null;
 }
 export interface MomentModule {
-  arrive(host: { changed(): void }): MomentScene;
+  /** Null where it has nothing to draw in (no WebGL, `?ocean=none`): then its control is not offered. */
+  arrive(host: { changed(): void }): MomentScene | null;
 }
 
-const HOMES: Record<Moment, string> = { skin: 'work', breach: 'contact', instrument: 'interests' };
+const HOMES: Record<Moment, string> = { skin: 'work', breach: 'contact', instrument: 'interests', ship: 'experience', song: 'languages', shoal: 'skills' };
 /** The chapter a visitor is most likely to come from: its neighbours fetch the moment ahead of it. */
 const NEAR: Record<Moment, readonly string[]> = {
   skin: ['experience', 'work', 'education'],
   breach: ['interests', 'contact'],
-  instrument: ['languages', 'interests', 'contact']
+  instrument: ['languages', 'interests', 'contact'],
+  ship: ['introduction', 'experience', 'work'],
+  song: ['skills', 'languages', 'interests'],
+  shoal: ['education', 'skills', 'languages']
 };
 const LOAD: Record<Moment, () => Promise<MomentModule>> = {
   skin: () => import('./whaleLens'),
   breach: () => import('./breach'),
-  instrument: () => import('./oceanInstrument')
+  instrument: () => import('./oceanInstrument'),
+  ship: () => import('./shipPassage'),
+  song: () => import('./whaleSong'),
+  shoal: () => import('./toolShoal')
 };
 
 const loaded: Partial<Record<Moment, Promise<MomentModule>>> = {};
 const live: Partial<Record<Moment, MomentScene>> = {};
-/** Moments whose code would not load or start: their control has nothing to offer. */
+/** Moments whose code would not load or start, or that have no water here: their control has nothing to offer. */
 const lost = new Set<Moment>();
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((fn) => fn());
@@ -81,8 +88,8 @@ export function mountMoments(): () => void {
       load(m).then((module) => {
         // The visitor may have gone on, or come back twice, while it loaded
         if (!here(m) || live[m]) return;
-        lost.delete(m);
-        live[m] = module.arrive({ changed: () => { sync(); changed(); } });
+        const scene = module.arrive({ changed: () => { sync(); changed(); } });
+        if (scene) { lost.delete(m); live[m] = scene; } else lost.add(m);
         changed();
       }).catch((error) => { console.error('[moments]', error); lost.add(m); changed(); });
     }
