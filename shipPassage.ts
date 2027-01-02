@@ -8,10 +8,10 @@
  * (plankton.ts), so they lie on the water's own lattice and go out over copy. It sets out by itself
  * a second after the visitor arrives, once a visit. Reduced motion never sees it.
  */
+import { copyOnScreen } from './copyOnScreen';
 import { onDecodeSoundChange } from './decodeAudio';
 import type { MomentScene } from './momentHost';
 import { registerFilm } from './moments';
-import { readingZones } from './oceanDirection';
 import { GLYPH, TONE, joinPlankton, type AddLight } from './plankton';
 import { CELL_H, CELL_W, cellHash } from './planktonLife';
 import { PASSAGE, courseFor, within, type Course } from './shipCourse';
@@ -70,7 +70,7 @@ export function arrive(): MomentScene {
 
   const draw = (now: number, light: number, add: AddLight) => {
     const { cos, sin, long, beam, tall } = course, go = now * course.speed;
-    const x0 = course.x + cos * go, y0 = course.y + sin * go, copy = readingZones.read();
+    const x0 = course.x + cos * go, y0 = course.y + sin * go, copy = copyOnScreen();
     const glint = light * smooth(0, 1.2, now) * (1 - smooth(PASSAGE - 1.4, PASSAGE, now));
     const halo = tall ? 20000 : 52000, far = tall ? 250 : 400, trail = tall ? 420 : 700;
     // On a very large screen only the crests glint: as many lights, further apart
@@ -84,7 +84,7 @@ export function arrive(): MomentScene {
       const own = cellHash(col, row, 3);
       if (inside > 0) {
         // The hull: its edge, its keel, a few plates
-        if (inside < 9) put(x, y, 0.55 * light, Math.abs(u) > 0.93 ? GLYPH.bar : own < 0.5 ? GLYPH.slash : GLYPH.low, TONE.ink);
+        if (inside < 9) put(x, y, 0.55 * light, Math.abs(u) > 0.93 ? GLYPH.bar : own < 0.5 ? GLYPH.slash : tall ? GLYPH.bar : GLYPH.low, TONE.ink);
         else if (across < CELL_H / 2) put(x, y, 0.3 * light, GLYPH.dash, TONE.ink);
         else if (own < 0.05) put(x, y, 0.24 * light, GLYPH.stop, TONE.ink);
         continue;
