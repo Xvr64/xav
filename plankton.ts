@@ -114,7 +114,7 @@ export interface PlanktonGuest {
 /** While a guest plays, the farther whale's tail stirs a cloud of its own, dimmed to this: one event in the water at a time. */
 const AWAY_LIGHT = 0.3;
 /** Lights kept for guests, beyond the plankton's own: neither ever goes out to make room for the other. */
-export const GUEST_LIGHTS = 2200;
+export const GUEST_LIGHTS = 3000;
 const guests = new Set<PlanktonGuest>();
 let wakeGuests: (() => void) | null = null;
 /** Join the water; null where there is none (`?ocean=none`, no WebGL). Returns how to leave it. */

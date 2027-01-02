@@ -930,7 +930,7 @@ body {
   transition: text-decoration-color 160ms, color 160ms;
 }
 .terminal-portfolio a:hover { text-decoration-color: currentColor; }
-.terminal-portfolio :is(a, button):focus-visible { outline: 1px solid currentColor; outline-offset: 6px; }
+.terminal-portfolio :is(a, button, .lang-name [role='button']):focus-visible { outline: 1px solid currentColor; outline-offset: 6px; }
 
 /* ---------------------------------------------------------------------------
    Tablet: keep the grid, relax the offsets

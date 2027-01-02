@@ -54,7 +54,6 @@ const place = (): Box => openPlace(copyOnScreen(), innerWidth, innerHeight, (p) 
 
 const listeners = (() => {
   let target: { x: number; y: number } | null = null, amount = 0, scroll = 0, cut = false;
-  const axes: (V3 | null)[] = [null, null];
   const crew: WhaleCrew = {
     overlay: false,
     fullRate: false,
@@ -62,16 +61,14 @@ const listeners = (() => {
       const want = target ? 1 : 0;
       amount = reduced || cut ? want : clamp01(amount + dt * (want ? 1 / 3 : -1 / 2.6));
       // A film takes the whales from the pose they were last drawn in
-      if (seaFilm.active || (!want && amount <= 0)) { amount = 0; axes[0] = axes[1] = null; whaleCrew.delete(crew); return; }
+      if (seaFilm.active || (!want && amount <= 0)) { amount = 0; whaleCrew.delete(crew); return; }
       if (target) { last.x = target.x; last.y = target.y; scroll = scrollY; }
       const camera = ambientCamera(width, height), k = smooth(0, 1, amount);
       const at: V3 = [((last.x / width) * 2 - 1) * camera.halfW, (1 - ((last.y - scroll) / height) * 2) * camera.halfH, 0.35];
       whales.forEach((w, i) => {
         if (!w.visible) return;
         const look: V3 = [at[0] - w.position[0], at[1] - w.position[1], at[2] - w.position[2]];
-        const turn = lookToward(w.quaternion, look, k, axes[i]);
-        axes[i] = turn.axis;
-        w.quaternion = turn.quaternion;
+        w.quaternion = lookToward(w.quaternion, look, k);
         ascii.setWhale(i, w);
       });
     }

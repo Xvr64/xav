@@ -54,7 +54,7 @@ function paintShadow(c: Course): HTMLCanvasElement {
 export function arrive(): MomentScene {
   let course = courseFor(innerWidth, innerHeight);
   let shadow: HTMLCanvasElement | null = null;
-  let t = -QUIET, last = 0, film: number | null = null, leaving = 0, gone: (() => void) | null = null;
+  let t = -QUIET, last = 0, film: number | null = null, leaving = 0, unheard = false, gone: (() => void) | null = null;
 
   const place = () => {
     shadow ??= document.body.appendChild(paintShadow(course));
@@ -128,7 +128,7 @@ export function arrive(): MomentScene {
       t += dt;
       const at = film ?? t;
       if (at < 0) return;
-      if (before < 0 && film === null) playShip(0);
+      if (film === null && (before < 0 || unheard) && playShip(Math.max(0, t))) unheard = false;
       // Half way over, it has been seen
       if (at > PASSAGE / 2 && film === null) sailed = true;
       if (leaving) leaving -= dt / 0.35;
@@ -142,8 +142,11 @@ export function arrive(): MomentScene {
   const sail = () => { if (!gone && !motion.matches) gone = joinPlankton(guest); };
   const onResize = () => { course = courseFor(innerWidth, innerHeight); shadow?.remove(); shadow = null; };
   const onMotion = () => { if (motion.matches) { stopWaterVoices(); done(); } };
-  const quiet = onDecodeSoundChange((on) => { if (on && gone && t > 0 && t < PASSAGE) playShip(t); });
+  const quiet = onDecodeSoundChange((on) => { if (on && gone && !leaving && t > 0 && t < PASSAGE) { unheard = false; playShip(t); } });
+  // A hidden page takes its sound back (decodeAudio.ts): it is heard again once the page is, with the next frames
+  const onHide = () => { if (document.hidden && t > 0) unheard = true; };
   addEventListener('resize', onResize);
+  document.addEventListener('visibilitychange', onHide);
   motion.addEventListener('change', onMotion);
   if (!sailed) sail();
   const unfilm = registerFilm('ship', { chapter: 'experience', duration: PASSAGE, seek(s) { film = s; if (s === null) done(); else sail(); } });
@@ -153,9 +156,13 @@ export function arrive(): MomentScene {
       unfilm();
       quiet();
       removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onHide);
       motion.removeEventListener('change', onMotion);
       stopWaterVoices();
-      if (t < 0 || document.hidden) done(); else if (gone) leaving = 1;
+      unheard = false;
+      if (t < 0 || document.hidden || motion.matches) done();
+      // It goes out with the plankton's frames; over the cover there are none, so it is also taken down by the clock
+      else if (gone) { leaving = 1; setTimeout(done, 600); }
     }
   };
 }

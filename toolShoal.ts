@@ -23,21 +23,26 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const LINGER = { mouse: 0.7, touch: 6 };
 const STEP = 1 / 60;
 
-export function arrive(): MomentScene {
+export function arrive(): MomentScene | null {
   const section = document.getElementById('skills');
   const tools = [...(section?.querySelectorAll<HTMLElement>('.skill-item') ?? [])];
-  let home: Home = { x: 0, y: 0, rx: 100, ry: 60 }, top = 0, copy: Box[] = [], shoal: Shoal | null = null;
+  let home: Home = { x: 0, y: 0, rx: 100, ry: 60 }, top = 0, read = 0, before = 0, copy: Box[] = [], shoal: Shoal | null = null;
   let call: Call | null = null, called = -1, until = Infinity;
   let time = 0, last = 0, owed = 0, shown = 0, leaving = false, film = false;
   const small = innerWidth < 700;
 
   /** Where the words and the school's own water are. Reads the layout: on arrival, and when it changes. */
   const lay = () => {
-    top = scrollY;
+    top = read = scrollY;
     copy = copyOnScreen();
     const p = openPlace(copy, innerWidth, innerHeight, (p) => (p.width < 90 || p.height < 60 ? 0 : Math.min(p.width, 760) * Math.min(p.height, 300) * (0.6 + p.top / innerHeight)));
     const box = p ?? { left: innerWidth * 0.5, top: innerHeight * 0.6, width: innerWidth * 0.45, height: innerHeight * 0.3 };
     home = { x: box.left + box.width / 2, y: box.top + box.height / 2, rx: Math.min(290, box.width * 0.44), ry: Math.min(90, box.height * 0.4) };
+  };
+  /** On a screen shorter than the chapter, the words that have come into sight since. The school stays where it was. */
+  const readOn = () => {
+    read = scrollY;
+    copy = copyOnScreen().map((b) => ({ ...b, top: b.top + read - top }));
   };
   const beside = (i: number): Call | null => {
     const name = tools[i]?.querySelector('.skill-item-name')?.getBoundingClientRect(), row = tools[i]?.getBoundingClientRect();
@@ -78,6 +83,8 @@ export function arrive(): MomentScene {
     step(now: number, scroll: number, add: AddLight) {
       const dt = last ? Math.min(0.1, now - last) : 0, down = top - scroll;
       last = now;
+      if (scroll === before && Math.abs(scroll - read) > 40 && !leaving) readOn();
+      before = scroll;
       if (motion.matches) shown = 1;
       else shown = clamp01(shown + (leaving ? -dt / 0.35 : dt / 0.9));
       if (leaving && !shown) { gone?.(); gone = null; return; }
@@ -113,6 +120,7 @@ export function arrive(): MomentScene {
   lay();
   shoal = createShoal(small ? 64 : 124, home);
   let gone = joinPlankton(guest);
+  if (!gone) return null;
   document.addEventListener('pointerover', onOver, { passive: true });
   section?.addEventListener('pointerdown', onDown, { passive: true });
   section?.addEventListener('click', onClick);
@@ -147,7 +155,9 @@ export function arrive(): MomentScene {
       removeEventListener('resize', onResize);
       removeEventListener(READING_ZONES_EVENT, onResize);
       motion.removeEventListener('change', onMotion);
-      if (motion.matches || document.hidden) { gone?.(); gone = null; }
+      const end = () => { gone?.(); gone = null; };
+      // Over the cover the plankton has no frames to let it go in
+      if (motion.matches || document.hidden) end(); else setTimeout(end, 600);
     },
     press() { next(1); },
     key(e) {

@@ -148,7 +148,7 @@ export function playSong(said: readonly { from: number; to: number; pitch: Float
 export function playShip(since: number): boolean {
   const e = soundingEngine();
   if (!e) return false;
-  const { ctx } = e, now = ctx.currentTime, water = ctx.createBiquadFilter(), blades = ctx.createGain(), out = ctx.createGain();
+  const { ctx } = e, now = ctx.currentTime, water = ctx.createBiquadFilter(), blades = ctx.createGain(), passing = ctx.createGain(), out = ctx.createGain();
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = noise.getChannelData(0);
   for (let i = 0, brown = 0; i < data.length; i++) { brown = (brown + (Math.random() - 0.5) * 0.12) * 0.985; data[i] = brown; }
   const rumble = ctx.createBufferSource(), hum = ctx.createOscillator(), beat = ctx.createOscillator(), depth = ctx.createGain();
@@ -166,15 +166,16 @@ export function playShip(since: number): boolean {
   low.gain.value = 0.35;
   rumble.connect(blades);
   hum.connect(low).connect(blades);
-  blades.connect(water).connect(out).connect(e.master);
-  // Loudest as the screw goes over
+  blades.connect(water).connect(passing).connect(out).connect(e.master);
+  // Loudest as the screw goes over. On a gain of its own: `out` is what silences it at once, and a browser may
+  // refuse that on a gain whose curve is still running
   const at = (s: number) => Math.exp(-(((s - 4.9) / 2.3) ** 2));
   const left = Math.max(0.1, 9 - since);
-  out.gain.value = 0;
-  out.gain.setValueCurveAtTime(Float32Array.from({ length: 24 }, (_, i) => 1.5 * at(since + (left * i) / 23) * Math.min(1, i / 2) * Math.min(1, (23 - i) / 2)), now, left);
+  passing.gain.value = 0;
+  passing.gain.setValueCurveAtTime(Float32Array.from({ length: 24 }, (_, i) => 1.5 * at(since + (left * i) / 23) * Math.min(1, i / 2) * Math.min(1, (23 - i) / 2)), now, left);
   const sources = [rumble, hum, beat];
   for (const s of sources) { s.start(now); s.stop(now + left + 0.05); }
-  hold('ship', ctx, sources, [water, blades, out, depth, low], out);
+  hold('ship', ctx, sources, [water, blades, passing, out, depth, low], out);
   return true;
 }
 

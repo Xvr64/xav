@@ -50,14 +50,12 @@ export function saidAt(song: readonly Syllable[], u: number): { pitch: number; l
 /** The most a listening whale turns from the way it was going (radians): it looks, it does not wheel about. */
 export const MOST = 1.5;
 /**
- * Turns a whale's nose toward `look`, `amount` of the way (0 … 1). Which side it turns to is kept from
- * one frame to the next (`axis`, the one it last turned about): a whale that swims past the opposite
- * direction would otherwise throw itself round to the other side at once.
+ * Turns a whale's nose toward `look`, `amount` of the way (0 … 1). With the song straight behind it the
+ * sides to turn to are all alike, and the nearest one changes with every stroke: there it swims on, and
+ * turns the more the further the song is to one side. So nothing has to be remembered between frames.
  */
-export function lookToward(free: Quat, look: V3, amount: number, axis: V3 | null): { quaternion: Quat; axis: V3 } {
+export function lookToward(free: Quat, look: V3, amount: number): Quat {
   const nose = qRotate(free, [0, 0, -1]), to = vNorm(look);
-  let about = vCross(nose, to), angle = Math.atan2(vLen(about), vDot(nose, to));
-  about = vLen(about) < 1e-4 ? axis ?? qRotate(free, [0, 1, 0]) : vNorm(about);
-  if (axis && vDot(about, axis) < 0 && angle > Math.PI / 2) { about = [-about[0], -about[1], -about[2]]; angle = 2 * Math.PI - angle; }
-  return { quaternion: qMul(qAxisAngle(about, Math.min(MOST, angle) * amount), free), axis: about };
+  const about = vCross(nose, to), sine = vLen(about), angle = Math.atan2(sine, vDot(nose, to));
+  return sine < 1e-4 ? free : qMul(qAxisAngle(vNorm(about), Math.min(MOST, angle, 2.5 * (Math.PI - angle)) * amount), free);
 }

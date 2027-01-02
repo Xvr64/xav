@@ -29,17 +29,23 @@ test('the voice bends the way the greeting is said', () => {
 
 const nose = (q) => qRotate(q, [0, 0, -1]);
 const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1, vDot(a, b))));
-test('a whale turns toward the song, never further than it can look, and never changes sides', () => {
+test('a whale turns toward the song, and never further than it can look', () => {
   const free = orientWhale([1, 0, 0], [0, 1, 0]), up = [0.3, 0.95, 0.1];
-  assert.ok(angle(nose(lookToward(free, up, 1, null).quaternion), up.map((v) => v / Math.hypot(...up))) < 0.02);
-  assert.ok(angle(nose(lookToward(free, [-1, 0.1, 0], 1, null).quaternion), nose(free)) < MOST + 0.01);
-  assert.ok(angle(nose(lookToward(free, up, 0, null).quaternion), nose(free)) < 1e-3);
-  // Swimming on while it listens, it passes the opposite direction: no jump
-  let axis = null, last = null;
-  for (let i = 0; i <= 200; i++) {
-    const a = Math.PI * (0.8 + 0.4 * (i / 200)), q = lookToward(orientWhale([Math.cos(a), 0, Math.sin(a)], [0, 1, 0]), [1, 0.2, 0], 1, axis);
-    axis = q.axis;
-    if (last) assert.ok(angle(nose(q.quaternion), last) < 0.08, `frame ${i}`);
-    last = nose(q.quaternion);
+  assert.ok(angle(nose(lookToward(free, up, 1)), up.map((v) => v / Math.hypot(...up))) < 0.02);
+  for (let a = 0; a < 6.3; a += 0.05) assert.ok(angle(nose(lookToward(free, [Math.cos(a), 0.1, Math.sin(a)], 1)), nose(free)) < MOST + 0.01);
+  assert.ok(angle(nose(lookToward(free, up, 0)), nose(free)) < 1e-3);
+  assert.ok(angle(nose(lookToward(free, [-1, 0, 0], 1)), nose(free)) < 0.01, 'straight behind it, it swims on');
+});
+
+test('a listening whale never throws itself round, wherever the song is and however it swims', () => {
+  // All the way round, level and nearly so: past the song, and past the way straight away from it
+  const step = 0.006;
+  for (const lift of [0, 0.002, 0.01, 0.05, 0.2, 0.6]) for (const way of [1, -1]) {
+    let last = null;
+    for (let a = 0; a < 2 * Math.PI; a += step) {
+      const now = nose(lookToward(orientWhale([Math.cos(a * way), 0, Math.sin(a * way)], [0, 1, 0]), [1, lift, 0], 1));
+      if (last) assert.ok(angle(now, last) < 4 * step, `${lift} at ${a}: ${angle(now, last)}`);
+      last = now;
+    }
   }
 });

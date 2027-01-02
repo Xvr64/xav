@@ -22,7 +22,8 @@ export interface MomentScene {
   label?(): string | null;
 }
 export interface MomentModule {
-  arrive(host: { changed(): void }): MomentScene;
+  /** Null where it has nothing to draw in (no WebGL, `?ocean=none`): then its control is not offered. */
+  arrive(host: { changed(): void }): MomentScene | null;
 }
 
 const HOMES: Record<Moment, string> = { skin: 'work', breach: 'contact', instrument: 'interests', ship: 'experience', song: 'languages', shoal: 'skills' };
@@ -46,7 +47,7 @@ const LOAD: Record<Moment, () => Promise<MomentModule>> = {
 
 const loaded: Partial<Record<Moment, Promise<MomentModule>>> = {};
 const live: Partial<Record<Moment, MomentScene>> = {};
-/** Moments whose code would not load or start: their control has nothing to offer. */
+/** Moments whose code would not load or start, or that have no water here: their control has nothing to offer. */
 const lost = new Set<Moment>();
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((fn) => fn());
@@ -87,8 +88,8 @@ export function mountMoments(): () => void {
       load(m).then((module) => {
         // The visitor may have gone on, or come back twice, while it loaded
         if (!here(m) || live[m]) return;
-        lost.delete(m);
-        live[m] = module.arrive({ changed: () => { sync(); changed(); } });
+        const scene = module.arrive({ changed: () => { sync(); changed(); } });
+        if (scene) { lost.delete(m); live[m] = scene; } else lost.add(m);
         changed();
       }).catch((error) => { console.error('[moments]', error); lost.add(m); changed(); });
     }
