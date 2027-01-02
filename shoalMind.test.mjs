@@ -27,6 +27,12 @@ test('called, the whole school is beside the tool within a second and a half, an
   run(s, t, 2, next, [], [], () => assert.ok(share(s, (_, y) => Math.abs(y - next.y) < 20) > 0.95));
 });
 
+test('called, it stands by its tool even with a whale right behind that row', () => {
+  const s = createShoal(190, HOME), call = { from: 420, to: 560, y: 330, rule: 354, deep: 26 };
+  run(s, 0, 3.5, call, [{ x: 480, y: 300, r: 130 }, { x: 540, y: 350, r: 130 }]);
+  for (let i = 0; i < 190; i++) assert.ok(Math.abs(s.y[i] - call.y) < 20, `${i} ${s.y[i]}`);
+});
+
 test('a whale coming through parts it, and it closes again', () => {
   const s = createShoal(190, HOME), whale = [{ x: 690, y: 745, r: 120 }];
   let t = run(s, 0, 2, null);

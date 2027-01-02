@@ -65,9 +65,10 @@ export function createShoal(count: number, home: Home): Shoal {
         let ax = (tx - x[i]) * k, ay = (ty - y[i]) * k;
         const hard = Math.hypot(ax, ay);
         if (hard > most) { ax *= most / hard; ay *= most / hard; }
-        for (const b of bulks) {
+        // A whale parts them in their own water. Called, they pass over it: pushed off the row, they would stand by another tool
+        if (!call) for (const b of bulks) {
           const dx = x[i] - b.x, dy = y[i] - b.y, d = Math.hypot(dx, dy);
-          if (d < b.r) { const push = ((1 - d / b.r) * (call ? 2600 : 5200)) / (d + 1); ax += dx * push; ay += dy * push; }
+          if (d < b.r) { const push = ((1 - d / b.r) * 5200) / (d + 1); ax += dx * push; ay += dy * push; }
         }
         for (const c of copy) {
           const dy = y[i] - clamp(y[i], c.top, c.top + c.height);
