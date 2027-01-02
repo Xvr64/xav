@@ -4,7 +4,9 @@
  *
  * It is heard only because it was asked for. Choosing a language turns the page's sound on for that
  * greeting and off again after it, unless the visitor had it on. The names are the controls: nothing
- * is added to the chapter, and without this moment they are plain words again.
+ * is added to the chapter, and without this moment they are plain words again. What tells them from
+ * plain words is a little of what choosing one sets free: once a visit, and again under the pointer,
+ * a few characters rise from a name and go out.
  *
  * No canvas and no loop here: the song is a guest in the plankton's (plankton.ts), and the whales are
  * turned in their own frame (whaleCrew.ts).
@@ -34,6 +36,9 @@ const seconds = () => performance.now() / 1000;
 /** The characters leave the word, the voice says it, it stands in the water, it is gone (seconds). */
 const LET_GO = 0.6, SAY = 1.7, STAND = 2.5, GO = 0.8;
 const WHOLE = LET_GO + SAY + STAND + GO;
+/** The hint: when it comes, once the names have all turned into English (nativeScript.ts), from one name to the next, and how long it lasts (seconds). */
+const HINT_AFTER = 3.2, HINT_NEXT = 0.12, HINT = 1.2;
+let hinted = false;
 /** What reduced motion shows of it: all of it, said. */
 const STILL = LET_GO + SAY + 0.4;
 
@@ -91,8 +96,8 @@ export function arrive(): MomentScene {
   // --- What is seen ---
   const draw = (s: Song, t: number, down: number, light: number, add: AddLight) => {
     const small = innerWidth < 700, pitch = small ? 7 : 8, lines = copy;
-    const { from } = s, wide = Math.min(s.place.width - 24, 900), high = Math.min(s.place.height, small ? 190 : 260);
-    const x0 = s.place.left + (s.place.width - wide) / 2, y0 = s.place.top + Math.min(s.place.height - high, 40) + high * 0.74;
+    const { from } = s, wide = Math.min(s.place.width - 24, 900), high = Math.min(s.place.height, small ? 150 : 260);
+    const x0 = s.place.left + (s.place.width - wide) / 2, y0 = s.place.top + Math.min(s.place.height - high, small ? 8 : 40) + high * 0.74;
     const range = high * 0.52, line = (p: number) => y0 + (0.5 - p) * range;
     const put = (x: number, y: number, bright: number, glyph: number, tone: number, reach = 16) => {
       const b = clamp01(bright) * light;
@@ -114,7 +119,7 @@ export function arrive(): MomentScene {
     for (let c = 0; c < columns; c++) {
       const u = c / (columns - 1), heard = clamp01((said - u) * 14), now = heard ? saidAt(s.said, u) : null;
       if (!now) continue;
-      const flash = said < 1.3 ? Math.exp(-(((said - u) * 9) ** 2)) : 0, x = x0 + c * pitch, b = heard * stand * now.loud;
+      const flash = said < 1.3 ? Math.exp(-(((said - u) * 9) ** 2)) : 0, x = x0 + c * pitch, b = heard * stand * now.loud ** 2;
       const row = (y: number) => Math.round(y / 6) * 6, y = row(line(now.pitch));
       put(x, y, b, flash > 0.3 ? GLYPH.hash : GLYPH.equals, flash > 0.3 ? TONE.sea : TONE.ink);
       put(x, y + 6, 0.7 * b, GLYPH.equals, TONE.ink);
@@ -126,8 +131,28 @@ export function arrive(): MomentScene {
     }
   };
   let copy: Box[] = [];
+  let hints: { from: DOMRect; top: number; at: number; row: number }[] = [];
+  const shed = (row: number, delay = 0) => {
+    const now = seconds(), from = names[row]?.getBoundingClientRect();
+    if (!from || motion.matches || film !== null || songs.length || hints.some((h) => h.row === row && now < h.at + HINT)) return;
+    hints.push({ from, top: scrollY, at: now + delay, row });
+  };
+  const drawHints = (now: number, top: number, add: AddLight) => {
+    hints = hints.filter((h) => now < h.at + HINT);
+    for (const { from, top: was, at, row } of hints) for (let n = 0; n < 5; n++) {
+      const t = (now - at - 0.25 * cellHash(n, row, 31)) / (HINT - 0.25);
+      if (t <= 0 || t >= 1) continue;
+      const what = cellHash(n, row, 34);
+      // Off the tops of the letters, and over them: it never stands on a word
+      add(from.left + from.width * (0.08 + 0.84 * ((n + cellHash(n, row, 32)) / 5)), from.top + from.height * 0.24 - 26 * (1 - (1 - t) ** 2) + was - top,
+        0.75 * Math.sin(Math.PI * t), what < 0.5 ? GLYPH.dash : what < 0.8 ? GLYPH.equals : GLYPH.plus, TONE.ink);
+    }
+  };
+  const arrived = seconds();
   const guest = {
     step(now: number, top: number, add: AddLight) {
+      if (!hinted && !left && now - arrived > HINT_AFTER && !motion.matches) { hinted = true; rows.forEach((_, i) => shed(i, i * HINT_NEXT)); }
+      drawHints(now, top, add);
       const still = motion.matches && film === null;
       songs = songs.filter((s) => (film !== null || still || now - s.at < WHOLE) && (!s.cut || now - s.cut < 0.35));
       for (const s of songs) draw(s, film ?? (still ? STILL : now - s.at), s.top - top, s.cut ? 1 - (now - s.cut) / 0.35 : 1, add);
@@ -169,6 +194,8 @@ export function arrive(): MomentScene {
     if (!name || !said.length) return null;
     const now = seconds(), box = name.getBoundingClientRect();
     for (const s of songs) s.cut ||= now;
+    hints = [];
+    hinted = true;
     copy = copyOnScreen();
     const s: Song = { said, seed: i * 7 + 3, from: box, place: place(), top: scrollY, at: now, cut: 0 };
     songs.push(s);
@@ -206,9 +233,16 @@ export function arrive(): MomentScene {
     const i = indexOf(e.target);
     if (i >= 0 && !e.button && !String(getSelection() ?? '').trim()) choose(i);
   };
+  const onOver = (e: PointerEvent) => { const i = e.pointerType === 'mouse' ? indexOf(e.target) : -1; if (i >= 0 && !names[i]!.contains(e.relatedTarget as Node | null)) shed(i); };
+  const onFocus = (e: FocusEvent) => { const i = indexOf(e.target); if (i >= 0 && (e.target as Element).matches(':focus-visible')) shed(i); };
   const quiet = onDecodeSoundChange((on) => { if (!on) { ours = false; clearTimeout(timer); } });
   const onResize = () => { songs = []; listeners.hear(null); refreshGuests(); };
-  if (gone) { offer(true); section?.addEventListener('click', onClick); }
+  if (gone) {
+    offer(true);
+    section?.addEventListener('click', onClick);
+    section?.addEventListener('pointerover', onOver, { passive: true });
+    section?.addEventListener('focusin', onFocus);
+  }
   addEventListener('resize', onResize);
 
   let shown = -1;
@@ -231,6 +265,9 @@ export function arrive(): MomentScene {
       offer(false);
       help.remove();
       section?.removeEventListener('click', onClick);
+      section?.removeEventListener('pointerover', onOver);
+      section?.removeEventListener('focusin', onFocus);
+      hints = [];
       removeEventListener('resize', onResize);
       stopWaterVoices();
       hush(true);

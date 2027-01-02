@@ -9,8 +9,9 @@ import type { Box } from './openPlace.ts';
 
 /** Where the school lives when nobody calls it: an oval of open water. */
 export interface Home { x: number; y: number; rx: number; ry: number }
-/** Where it is called to: the free line beside a tool's name. */
-export interface Call { from: number; to: number; y: number }
+/** Where it is called to: the free water beside a tool's name, as thick as `deep`. `rule` is the line under that
+ * name: a fish that has the name still to pass swims along it. */
+export interface Call { from: number; to: number; y: number; rule: number; deep: number }
 /** A piece of a whale: where it is, and how near a fish will come. */
 export interface Bulk { x: number; y: number; r: number }
 
@@ -49,24 +50,24 @@ export function createShoal(count: number, home: Home): Shoal {
     get packed() { return packed; },
     step(time, dt, h, call, bulks, copy, top) {
       // Called, it hurries and then holds still; at home it drifts
-      const k = call ? 13 : 5, drag = Math.exp(-(call ? 7.6 : 2.6) * dt), still = Math.exp(-7 * dt);
+      const k = call ? 19 : 5, drag = Math.exp(-(call ? 8.7 : 2.6) * dt), most = call ? 9000 : 5200, still = Math.exp(-7 * dt);
       packed += ((call ? 1 : 0) - packed) * (1 - Math.exp(-3.5 * dt));
       for (let i = 0; i < count; i++) {
         let tx: number, ty: number;
         if (call) {
           // Its place along the line, and how far off the line it swims: a thin lens, fullest in the middle
-          const r = 1 - ((own(i, 1) + time * 0.05) % 1);
+          const r = 1 - (((i + 0.5 + 0.8 * (own(i, 2) - 0.5)) / count + time * 0.05) % 1);
           tx = call.from + (call.to - call.from) * r;
-          ty = call.y - 3 + (Math.sqrt(own(i, 2)) - 0.62) * 38 * Math.sin(Math.PI * clamp(r * 0.86 + 0.07, 0, 1));
+          ty = x[i] < call.from - 6 ? call.rule + (own(i, 3) - 0.5) * 13 : call.y + (own(i, 3) - 0.5) * call.deep * Math.sqrt(Math.sin(Math.PI * clamp(r * 0.86 + 0.07, 0, 1)));
           // Coming from another row, it goes round by the open end, not through the words
-          if (Math.abs(ty - y[i]) > 46) tx = Math.max(tx, call.from + (call.to - call.from) * 0.6);
+          if (Math.abs(ty - y[i]) > 46) tx = call.from + (call.to - call.from) * (0.6 + 0.4 * r);
         } else [tx, ty] = pull(i, time, h);
-        let ax = (tx - x[i]) * k, ay = (ty - y[i]) * k * (call ? 1.25 : 1);
+        let ax = (tx - x[i]) * k, ay = (ty - y[i]) * k;
         const hard = Math.hypot(ax, ay);
-        if (hard > 5200) { ax *= 5200 / hard; ay *= 5200 / hard; }
+        if (hard > most) { ax *= most / hard; ay *= most / hard; }
         for (const b of bulks) {
           const dx = x[i] - b.x, dy = y[i] - b.y, d = Math.hypot(dx, dy);
-          if (d < b.r) { const push = ((1 - d / b.r) * 5200) / (d + 1); ax += dx * push; ay += dy * push; }
+          if (d < b.r) { const push = ((1 - d / b.r) * (call ? 2600 : 5200)) / (d + 1); ax += dx * push; ay += dy * push; }
         }
         for (const c of copy) {
           const dy = y[i] - clamp(y[i], c.top, c.top + c.height);

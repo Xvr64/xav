@@ -83,9 +83,9 @@ export function arrive(): MomentScene {
       const u = (dx * cos + dy * sin) / long, v = dy * cos - dx * sin, across = Math.abs(v), inside = within(course, u, v);
       const own = cellHash(col, row, 3);
       if (inside > 0) {
-        // The hull: its edge, its keel, a few plates
-        if (inside < 9) put(x, y, 0.55 * light, Math.abs(u) > 0.93 ? GLYPH.bar : own < 0.5 ? GLYPH.slash : tall ? GLYPH.bar : GLYPH.low, TONE.ink);
-        else if (across < CELL_H / 2) put(x, y, 0.3 * light, GLYPH.dash, TONE.ink);
+        // The hull: its edge, here and there, its keel, a few plates
+        if (inside < 9) { if (own < 0.68) put(x, y, 0.4 * light, Math.abs(u) > 0.93 ? GLYPH.bar : own < 0.34 ? GLYPH.slash : tall ? GLYPH.bar : GLYPH.low, TONE.ink); }
+        else if (across < CELL_H / 2 && !tall) put(x, y, 0.3 * light, GLYPH.dash, TONE.ink);
         else if (own < 0.05) put(x, y, 0.24 * light, GLYPH.stop, TONE.ink);
         continue;
       }

@@ -17,14 +17,14 @@ test('at home it stays in its own water, moving', () => {
 });
 
 test('called, the whole school is beside the tool within a second and a half, and stays on its row', () => {
-  const s = createShoal(190, HOME), call = { from: 420, to: 560, y: 330 };
+  const s = createShoal(190, HOME), call = { from: 420, to: 560, y: 330, rule: 354, deep: 26 };
   let t = run(s, 0, 2, null);
   t = run(s, t, 1.5, call);
-  assert.ok(share(s, (x, y) => x > call.from - 14 && x < call.to + 14 && Math.abs(y - call.y) < 24) > 0.95);
+  assert.ok(share(s, (x, y) => x > call.from - 14 && x < call.to + 14 && Math.abs(y - call.y) < 20) > 0.95);
   // Another row, four below: no fish settles on the one under it on the way
-  const next = { ...call, y: 480 };
+  const next = { ...call, y: 480, rule: 504 };
   t = run(s, t, 1.1, next);
-  run(s, t, 2, next, [], [], () => assert.ok(share(s, (_, y) => Math.abs(y - next.y) < 24) > 0.95));
+  run(s, t, 2, next, [], [], () => assert.ok(share(s, (_, y) => Math.abs(y - next.y) < 20) > 0.95));
 });
 
 test('a whale coming through parts it, and it closes again', () => {
@@ -40,6 +40,6 @@ test('a whale coming through parts it, and it closes again', () => {
 
 test('however the frames come, nothing is thrown off the screen', () => {
   const s = createShoal(60, HOME);
-  for (let i = 0; i < 2000; i++) s.step(i * 0.02, i % 7 ? 1 / 60 : 1 / 30, HOME, i % 90 < 45 ? { from: 100, to: 103, y: 50 + (i % 400) } : null, i % 50 < 9 ? [{ x: s.x[3], y: s.y[3], r: 90 }] : [], [], 1150);
+  for (let i = 0; i < 2000; i++) s.step(i * 0.02, i % 7 ? 1 / 60 : 1 / 30, HOME, i % 90 < 45 ? { from: 100, to: 103, y: 50 + (i % 400), rule: 74 + (i % 400), deep: 26 } : null, i % 50 < 9 ? [{ x: s.x[3], y: s.y[3], r: 90 }] : [], [], 1150);
   assert.equal(share(s, (x, y) => x > -300 && x < 1700 && y > -300 && y < 1200), 1);
 });

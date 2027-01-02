@@ -34,5 +34,5 @@ export const halfBeam = (beam: number, u: number): number =>
 /** How far inside the hull's edge a point is (px, negative outside): `u` along it, `v` px across it. */
 export function within(c: Course, u: number, v: number): number {
   const across = Math.abs(v);
-  return Math.abs(u) < 1 ? halfBeam(c.beam, u) - across : -Math.hypot((Math.abs(u) - 1) * c.long, Math.max(0, across - c.beam));
+  return Math.abs(u) < 1 ? halfBeam(c.beam, u) - across : -Math.hypot((Math.abs(u) - 1) * c.long, across);
 }

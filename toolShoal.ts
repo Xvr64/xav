@@ -1,6 +1,6 @@
 /**
  * THE SHOAL (Skills). One school of small fish lives in the open water of the chapter. Point at a
- * tool, or tap it, and the school pours to the line beside it; point at another and the same fish go
+ * tool, or tap it, and the school pours to the water beside it; point at another and the same fish go
  * there: one person moves between all of them, and the school never splits (shoalMind.ts). A whale
  * swimming through parts it.
  *
@@ -43,7 +43,8 @@ export function arrive(): MomentScene {
     const name = tools[i]?.querySelector('.skill-item-name')?.getBoundingClientRect(), row = tools[i]?.getBoundingClientRect();
     if (!name || !row) return null;
     const down = scrollY - top;
-    return { from: name.right + 16, to: Math.max(name.right + 40, row.right - 4), y: row.bottom - 1 + down };
+    // As far as the next column, or the edge of the screen
+    return { from: name.right + 16, to: Math.max(name.right + 40, Math.min(row.right + 20, innerWidth - 26)), y: name.top + name.height / 2 + down, rule: row.bottom - 1 + down, deep: row.height * 0.54 };
   };
   const summon = (i: number, lasts = Infinity) => {
     if (motion.matches || leaving) return;
@@ -70,7 +71,7 @@ export function arrive(): MomentScene {
     for (let i = 0; i < s.count; i++) {
       const own = cellHash(i, 0, 5), pace = clamp01(Math.hypot(s.vx[i], s.vy[i]) / 120);
       const beat = Math.sin(time * 14 + cellHash(i, 0, 1) * 56) > 0 ? GLYPH.fish : GLYPH.fishOther;
-      add(s.x[i], s.y[i] + down, (0.5 + 0.45 * own) * (0.75 + 0.25 * pace) * (1 - 0.4 * s.packed) * shown * openWater(copy, s.x[i], s.y[i], 9), turned(beat, s.heading[i]), own > 0.86 ? TONE.sea : TONE.ink);
+      add(s.x[i], s.y[i] + down, (0.5 + 0.45 * own) * (0.75 + 0.25 * pace) * (1 - 0.5 * s.packed) * shown * openWater(copy, s.x[i], s.y[i], 9), turned(beat, s.heading[i]), own > 0.86 ? TONE.sea : TONE.ink);
     }
   };
   const guest = {
@@ -110,7 +111,7 @@ export function arrive(): MomentScene {
   const onBlur = (e: FocusEvent) => { if (e.target instanceof Element && e.target.closest('[data-moment-keys="shoal"]')) summon(-1); };
 
   lay();
-  shoal = createShoal(small ? 76 : 140, home);
+  shoal = createShoal(small ? 64 : 124, home);
   let gone = joinPlankton(guest);
   document.addEventListener('pointerover', onOver, { passive: true });
   section?.addEventListener('pointerdown', onDown, { passive: true });

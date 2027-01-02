@@ -27,5 +27,7 @@ test('the hull is closed at both ends and widest amidships', () => {
   assert.ok(halfBeam(50, -1) < 1e-3);
   assert.equal(halfBeam(50, 0), 50);
   const c = courseFor(1440, 900);
+  // Past the bow and the stern the water is clear right across, not only beyond the beam
+  for (const u of [1.01, -1.01]) assert.ok(within(c, u, c.beam * 0.8) < -c.beam * 0.7);
   assert.ok(within(c, 0, 0) > 0 && within(c, 1.1, 0) < 0 && within(c, 0, c.beam + 5) < 0);
 });
