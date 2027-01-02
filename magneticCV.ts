@@ -6,6 +6,9 @@ import {
   createInputGestureIds,
   createMagneticGestureMachine,
   createProfileTransferPlayhead,
+  gestureClaimed,
+  publishChapter,
+  type GestureEvent,
   CV_TRAVEL_EVENT,
   depthGlideEase,
   depthPassagePhase,
@@ -295,6 +298,7 @@ export function mountMagneticCV() {
 
   /** Exclusive visibility: at rest, at most ONE CV chapter is readable; at Shanghai, ALL CV chapters are muted. */
   function show(active: Chapter | null) {
+    if (!animation) publishChapter(active?.id ?? null, true, null);
     if (visibleChapter === active) return;
     memories?.setActive(isProfile(active));
     root.toggleAttribute('data-profile-steps', isProfile(active));
@@ -538,6 +542,7 @@ export function mountMagneticCV() {
       transferPlayhead
     };
     if (isProfile(from) || isProfile(to)) root.setAttribute('data-profile-steps', '');
+    publishChapter(from.id, false, to.id);
 
     if (to.kind === 'globe') {
       globeScrollGeometry.requestRender?.();
@@ -891,7 +896,22 @@ export function mountMagneticCV() {
     relockTransfer(now);
   }
 
+  /** A moment has this gesture (gestureClaims): nothing else on the page reads it. */
+  function claimed(e: GestureEvent) {
+    if (e.defaultPrevented || !gestureClaimed(e)) return false;
+    if (e.cancelable && e.type !== 'touchstart' && e.type !== 'touchend') e.preventDefault();
+    e.stopImmediatePropagation();
+    touch = null;
+    // The rest of a claimed stream, once the moment lets go of it, is only its tail: it drains
+    if (e instanceof WheelEvent && !animation) {
+      gesture.noteExternalWheel(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1), performance.now());
+      scheduleRearm();
+    }
+    return true;
+  }
+
   function onWheel(e: WheelEvent) {
+    if (claimed(e)) return;
     const perfNow = performance.now();
     // Prefer the browser's hardware event timestamp when on the performance.now() clock so a
     // brief main-thread paint stall never fabricates a false quiet gap mid-momentum.
@@ -1124,6 +1144,7 @@ export function mountMagneticCV() {
   }
 
   function onKey(e: KeyboardEvent) {
+    if (claimed(e)) return;
     if (['Home', 'End', 'Tab', 'Escape'].includes(e.key)) {
       userInteracted = true;
       releaseBounds();
@@ -1174,6 +1195,7 @@ export function mountMagneticCV() {
     fingers = e.touches.length;
     releaseBounds();
     touch = null;
+    if (claimed(e)) return;
 
     if (e.touches.length !== 1 || ignoreTarget(e.target)) return;
     if (!animation && !owns()) {
@@ -1203,6 +1225,7 @@ export function mountMagneticCV() {
   }
 
   function onTouchMove(e: TouchEvent) {
+    if (claimed(e)) return;
     if (e.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1) {
       touch = null;
       releaseBounds();
@@ -1274,6 +1297,7 @@ export function mountMagneticCV() {
   }
 
   function onTouchEnd(e: TouchEvent) {
+    if (gestureClaimed(e)) { e.stopImmediatePropagation(); touch = null; }
     if (touch?.taken || animation || touch?.chapter.kind === 'cv') {
       e.stopImmediatePropagation();
     }
@@ -1687,6 +1711,7 @@ export function mountMagneticCV() {
     releaseBounds();
     size.disconnect();
     clearAnimation();
+    publishChapter(null, false, null);
     root.removeAttribute('data-profile-steps');
     memories?.destroy();
     itinerary?.removeAttribute('data-plates');

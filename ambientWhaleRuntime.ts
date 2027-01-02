@@ -4,6 +4,8 @@ import { WHALE_LOOK, WhaleAsciiRenderer, type WhaleState } from './whale3dRender
 import { ambientWhalesLive, globeZone, onWhalePassageRefresh, readingZones, whaleDirection, whalePassage, whaleSpinesStage, whaleStage, whaleStretches, whaleStrength, smallPrintStrength, GLOBE_CAPTION_COPY_WIDTH, SMALL_PRINT_MAX_HEIGHT } from './oceanDirection';
 import { LANE_PROBES, LANE_SHIFT_MAX, ambientCamera, laneShiftRate, newTravel, noteScrollIntent, projectedBounds, sampleAmbientWhale, sideLanesFit, stepTravel, type AmbientComposition } from './ambientWhaleScene';
 import { samplePassageWhales } from './whalePassageScene';
+import { seaFilm, seaY } from './seaFilm';
+import { crewWantsFullRate, crewWantsOverlay, whaleCrew, type WhaleFrame } from './whaleCrew';
 import { qFromBasis, qRotate, scull, skinFrames, type Quat } from './whale3dPose';
 import { EYE_S, SPINE_NODES, eyeY, halfWidthAt, type V3 } from './whale3dAnatomy';
 import { createWhaleEyes, eyePortrait, swimmingEye } from './whaleEye';
@@ -307,7 +309,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     }
     const passageActive = whalePassage.active && whalePassage.blend > 0.002;
     const passageSample = passageActive
-      ? samplePassageWhales(whalePassage.progress, seconds, vw(), vh(), { mode: whalePassage.mode, reduced: reduced() })
+      ? seaFilm.whales?.(seconds, vw(), vh()) ?? samplePassageWhales(whalePassage.progress, seconds, vw(), vh(), { mode: whalePassage.mode, reduced: reduced() })
       : null;
     if (passageSample) {
       const pb = reduced() ? 1 : whalePassage.blend;
@@ -365,7 +367,7 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     cam.fov = frame.fov; cam.clearViewOffset();
     cam.updateProjectionMatrix();
     ascii.setOccluder([0, 0, 0], 0, 0);
-    const abyss = 1 - waterShade(scrollY, globeScrollGeometry.start, globeScrollGeometry.travel) / 255;
+    const abyss = 1 - waterShade(seaY(), globeScrollGeometry.start, globeScrollGeometry.travel) / 255;
     const ink = inkMixFromAbyss(abyss);
     const presence = reduced() ? (globeZone.rects.length ? 0.5 : 1) : whaleDirection.presence;
     const readingStrength = passageSample ? mix(whaleStrength(composition.weight, ink), 1, whalePassage.blend) : whaleStrength(composition.weight, ink);
@@ -409,7 +411,13 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     const lamp = eyes.light(ink > 0.5 && !whalePassage.active, ex, ey, portrait.length, reach, readingZones.read(), now);
     ascii.setLamp(lamp.x, lamp.y, lamp.amount, reach / frame.px);
     ascii.setGlow(0, lamp.x, lamp.y, reach * 0.9, 0.8 * lamp.amount);
-    ascii.render(false, true);
+    if (whaleCrew.size) {
+      const crewFrame: WhaleFrame = { ascii, whales: current, seconds, dt, width: vw(), height: vh(), ink, reduced: reduced() };
+      whaleCrew.forEach((member) => {
+        try { member.step(crewFrame); } catch (error) { whaleCrew.delete(member); console.error('[moments]', error); }
+      });
+    }
+    ascii.render(crewWantsOverlay(), true);
     publishSpines();
     if (reduced() && whalePassage.active) whaleSpinesStage.refresh?.();
   };
@@ -425,7 +433,8 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
     if (running) { seconds += dt; advanceTravel(dt); } else lastScroll = scrollY;
     // Scroll dirties the reading veil at display refresh rate. Sample it with the
     // next swim frame; during Wave 1 whale-to-ASCII flight, draw at full display cadence.
-    const draw = running ? (memoryWater.transferring || now - lastDraw >= 1000 / 30 - 0.8) : dirty;
+    const busy = seaFilm.active || crewWantsFullRate();
+    const draw = running ? (memoryWater.transferring || busy || now - lastDraw >= 1000 / 30 - 0.8) : dirty;
     if (draw) {
       const start = performance.now();
       if (hiddenByJourney || hiddenByIntro || consumed) {
@@ -442,7 +451,9 @@ export function mountAmbientWhales(host: HTMLElement): () => void {
       if (scrollY >= globeScrollGeometry.start) ascii.prepareMemoryCurrent();
       dirty = false; lastDraw = now; frameCount++;
       meanMs += (performance.now() - start - meanMs) * 0.06;
-      if (frameCount % 90 === 0 && meanMs > 19 && quality > 0.36) { quality = Math.max(0.35, quality - 0.1); ascii.setResolution(quality); }
+      // A moment's heavier frames must not leave the whales coarser for the rest of the visit
+      if (busy) meanMs = Math.min(meanMs, 19);
+      else if (frameCount % 90 === 0 && meanMs > 19 && quality > 0.36) { quality = Math.max(0.35, quality - 0.1); ascii.setResolution(quality); }
       qa?.update();
     }
     if (running) raf = requestAnimationFrame(frame);

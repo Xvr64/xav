@@ -254,6 +254,14 @@ export function playSonarPing() {
   tone(0.42, 1040, 0.1, 1.1);
 }
 
+// --- What else plays through it (waterVoices.ts) --------------------------------------------------
+
+/** The engine while it can be heard, for voices that load with their own chapter; null otherwise. */
+export const soundingEngine = (): Pick<Engine, 'ctx' | 'master' | 'buffers'> | null =>
+  enabled && engine?.ctx.state === 'running' ? engine : null;
+/** Takes back what those voices still have to play: called when the sound goes off, the page is hidden or the engine is closed. */
+export const guestVoices: { stop: (() => void) | null } = { stop: null };
+
 export function onDecodeSoundChange(listener: (on: boolean) => void) {
   listeners.add(listener);
   return () => {
@@ -288,6 +296,8 @@ export function disableDecodeSound() {
   notify();
   const e = engine;
   if (!e) return;
+  // A suspended context keeps what was scheduled and would play it on its way back
+  guestVoices.stop?.();
   e.master.gain.cancelScheduledValues(e.ctx.currentTime);
   e.master.gain.setValueAtTime(0, e.ctx.currentTime);
   e.ctx.suspend().catch(() => undefined);
@@ -297,7 +307,7 @@ export function disableDecodeSound() {
 export function syncDecodeSoundVisibility(hidden: boolean) {
   const e = engine;
   if (!e) return;
-  if (hidden) e.ctx.suspend().catch(() => undefined);
+  if (hidden) { guestVoices.stop?.(); e.ctx.suspend().catch(() => undefined); }
   else if (enabled) {
     e.ctx.resume().then(
       () => {
@@ -326,6 +336,7 @@ export function setSoundDepth(depth: number) {
 export function disposeDecodeSound() {
   enabled = false;
   gate.reset();
+  guestVoices.stop?.();
   const e = engine;
   engine = null;
   if (e) e.ctx.close().catch(() => undefined);

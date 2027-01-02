@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { globeZone, heroZone, readingZones } from './oceanDirection';
+import { globeZone, heroZone, READING_ZONES_EVENT, readingZones } from './oceanDirection';
 
 // ============================================================================
 // READING ZONES — where the page's reading text sits on screen
@@ -26,7 +26,7 @@ export const ReadingZoneTracker: React.FC = React.memo(() => {
       const sy = window.scrollY;
       const next: typeof docRects = [];
       document.querySelectorAll<HTMLElement>(READING_SELECTOR).forEach((el) => {
-        if (el.parentElement?.closest(READING_SELECTOR) || el.closest('[data-journey-runway], [data-hero-stage]')) return;
+        if (el.parentElement?.closest(READING_SELECTOR) || el.closest('[data-journey-runway], [data-hero-stage], .moment-control--hidden')) return;
         range.selectNodeContents(el);
         const lines: typeof docRects = [];
         for (const r of Array.from(range.getClientRects())) {
@@ -45,6 +45,7 @@ export const ReadingZoneTracker: React.FC = React.memo(() => {
       });
       docRects = next;
       generation++;
+      window.dispatchEvent(new Event(READING_ZONES_EVENT));
     };
     const read = () => {
       const sy = window.scrollY;

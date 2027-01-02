@@ -38,6 +38,8 @@ export const GLOBE_CAPTION_COPY_WIDTH = 260;
 export const readingZones: { read: () => readonly { left: number; top: number; width: number; height: number; field?: boolean }[] } = {
   read: () => []
 };
+/** Sent to the window each time those boxes have been measured again: after a resize that is a moment later than the resize itself. */
+export const READING_ZONES_EVENT = 'reading-zones';
 
 /**
  * Composed stretches of the page (the cover and the introduction) place the whales instead of

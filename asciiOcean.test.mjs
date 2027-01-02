@@ -18,6 +18,7 @@ const compiled = ts.transpileModule(source.replace('import.meta', '({env:{DEV:fa
 function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects = {}) {
   let polled = 0, painted = false, lost = false, allocations = 0, clears = 0, now = 0, next = 0, draws = 0;
   const linked = [], offsets = [], cancelled = [], timers = [];
+  const sea = { active: false, y: 0, lattice: 0, surface: null };
   const whales = { presence: 1, spines: [new Float32Array(96), new Float32Array(96)] };
   let backingW = 300, backingH = 150;
   const frames = new Map(), observers = [], listeners = new Map();
@@ -67,6 +68,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
     './journeyHandoff': { tickHandoff: () => false },
     './oceanWorld': { ...oceanWorld, applyWaterColor() {} },
     './oceanDirection': { ambientWhalesLive: whales },
+    './seaFilm': { seaFilm: sea, seaY: () => sea.active ? sea.y : win.scrollY, seaLattice: () => sea.active ? sea.lattice : win.scrollY },
     './oceanExperiments': { oceanEffects: { inertia: false, flow: false, wake: false, sea: false, ...effects } },
     './waterInertia': waterInertia, './seaState': seaState, './oceanWake': oceanWake
   };
@@ -85,7 +87,7 @@ function ocean(t, width = 390, height = 844, dpr = 3, reduced = false, effects =
   const handle = exports.createAsciiOcean(canvas);
   t.after(() => handle.destroy());
   return {
-    canvas, win, doc, emit, observers, linked, offsets, whales, cancelled, handle,
+    canvas, win, doc, emit, observers, linked, offsets, whales, sea, cancelled, handle,
     poll() { polled++; for (const cb of timers.splice(0)) cb?.(); },
     set lost(v) { lost = v; if (v) painted = false; },
     get painted() { return painted; }, get clears() { return clears; },
@@ -271,6 +273,39 @@ test('a context that is gone before its event arrives hides the canvas from the 
   b.tick(40);
   assert.equal(b.draws, drawn);
   assert.equal(b.canvas.style.visibility, 'hidden');
+});
+
+test('a film gives the water its own depth and its own lattice; the scroll gets both back', t => {
+  const b = ocean(t, 1440, 900, 1);
+  b.tick(); b.tick();
+  assert.equal(b.offsets.at(-1), 500 * 1, 'at rest the glyphs stand where the page is');
+  b.sea.active = true; b.sea.y = 200; b.sea.lattice = 340;
+  const before = b.draws;
+  b.tick(40); b.tick(40);
+  assert.ok(b.draws > before, 'the ocean draws the film although nothing scrolled');
+  assert.equal(b.offsets.at(-1), 340);
+  b.sea.active = false;
+  b.tick(40); b.tick(40);
+  assert.equal(b.offsets.at(-1), 500);
+});
+
+test('a film that shows the surface costs no pass and no texture', t => {
+  const b = ocean(t, 1440, 900, 1);
+  b.win.scrollY = 1900; b.emit('scroll'); b.tick();
+  const allocations = b.allocations, clears = b.clears;
+  Object.assign(b.sea, { active: true, y: 0, lattice: -700, surface: { line: 620, window: 300, x: 900, y: 80, swell: 14, bulge: 20, shafts: 1 } });
+  for (let i = 0; i < 5; i++) { const before = b.draws; b.tick(); assert.equal(b.draws - before, 2); }
+  assert.equal(b.allocations, allocations);
+  assert.equal(b.clears, clears);
+  assert.equal(lattice(b, 1), -700);
+});
+
+test("the shader's water edge and the film's are the same shape", () => {
+  // breachScene.ts puts its foam and its drops on the edge this shader draws
+  const film = fs.readFileSync(new URL('./breachScene.ts', import.meta.url), 'utf8');
+  const body = (text, from) => text.slice(text.indexOf(from), text.indexOf('\n}\n', text.indexOf(from)));
+  const numbers = (text) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0])).filter((n) => ![0, 1, 2].includes(n)).sort((a, b) => a - b);
+  assert.deepEqual([...new Set(numbers(body(source, 'float under(vec2 p)')))].filter((n) => n !== 14), [...new Set(numbers(body(film, 'function under(')))]);
 });
 
 test('a cold shader cache never holds the page: the water waits hidden until its programs have linked', t => {

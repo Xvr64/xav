@@ -221,6 +221,39 @@ export function buildStaircaseClip(
   return `polygon(${pts.join(',')})`;
 }
 
+/**
+ * Where the visitor is among the chapters, published by the controller (magneticCV.ts) for the
+ * moments (momentHost.ts): the chapter on screen, whether it has come to rest, and the one a
+ * transition is heading for. The scroll alone cannot tell: a landing may end without a scroll event.
+ */
+export const chapter = {
+  id: null as string | null,
+  settled: false,
+  next: null as string | null,
+  listeners: new Set<() => void>()
+};
+/** A moment is an extra: whatever goes wrong in one is reported and never stops the page it plays in. */
+export function apart<T>(run: () => T, otherwise: T): T {
+  try { return run(); } catch (error) { console.error('[moments]', error); return otherwise; }
+}
+export function publishChapter(id: string | null, settled: boolean, next: string | null): void {
+  if (chapter.id === id && chapter.settled === settled && chapter.next === next) return;
+  chapter.id = id; chapter.settled = settled; chapter.next = next;
+  chapter.listeners.forEach((fn) => apart(fn, undefined));
+}
+
+/**
+ * Gestures a moment has taken. Asked before the controller reads the event (its listeners run first,
+ * in the capture phase); a claim that answers true has the event to itself: no scroll, no chapter
+ * change, no Globe film.
+ */
+export type GestureEvent = WheelEvent | KeyboardEvent | TouchEvent;
+export const gestureClaims = new Set<(e: GestureEvent) => boolean>();
+export const gestureClaimed = (e: GestureEvent): boolean => {
+  for (const claim of gestureClaims) if (apart(() => claim(e), false)) return true;
+  return false;
+};
+
 /** Shared transition bridge read by the editorial ASCII decoder (TerminalEditorial.tsx) and ocean (asciiOcean.ts). */
 export const passage = {
   destination: null as HTMLElement | null,

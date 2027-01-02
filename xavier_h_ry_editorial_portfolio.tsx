@@ -33,8 +33,12 @@ import {
   WhaleStretch,
   toTitleCase
 } from './OceanEntry';
+import { navigateToSection } from './navigateSection';
 import { magneticCV } from './magneticCVState';
 import { mountMagneticCV } from './magneticCV';
+import { mountMoments } from './momentHost';
+import { MomentControl } from './MomentControl';
+import { moments } from './moments';
 import './magneticCV.css';
 import { GLOBAL_PORTFOLIO_CSS } from './portfolioStyles';
 
@@ -146,6 +150,7 @@ export default function App() {
   useEditorialScroll();
   useEffect(() => mountLanternCursor(), []);
   useEffect(() => mountPlankton(), []);
+  useEffect(() => mountMoments(), []);
 
   const [cvModalOpen, setCvModalOpen] = useState<boolean>(false);
   const [consoleOpen, setConsoleOpen] = useState<boolean>(false);
@@ -375,6 +380,7 @@ export default function App() {
                 </div>
               ))}
             </div>
+            <MomentControl moment="skin" text="look under the skin" hidden />
           </section>
 
           {magneticCV ? <><Education /><Skills /></> : <><Skills /><Education /></>}
@@ -433,6 +439,11 @@ export default function App() {
                 </div>
               ))}
             </div>
+            {moments.instrument && (
+              <div className="interest-sound ed-grid">
+                <MomentControl moment="instrument" text="hear it" />
+              </div>
+            )}
           </section>
 
           {/* SECTION 08: CONTACT & DOSSIER (Direct Correspondence Suite) */}
@@ -498,6 +509,7 @@ export default function App() {
                   <AsciiText text={`© ${new Date().getFullYear()} ${toTitleCase(CV_DATA.name)}`} />
                 </p>
               </div>
+              <MomentControl moment="breach" text="return to the surface" className="contact-surface" fallback={() => { (document.activeElement as HTMLElement | null)?.blur(); navigateToSection('home'); }} />
             </footer>
           </section>
         </div>

@@ -201,6 +201,27 @@ export function articulate(input: SwimInput): Articulation {
   };
 }
 
+/** Blend two articulations (t = 0 → a, 1 → b); the stroke takes the short way round. */
+export function blendArticulation(a: Articulation, b: Articulation, t: number): Articulation {
+  const mix = (x: number, y: number) => x + (y - x) * t;
+  const fin = (x: FlipperPose, y: FlipperPose) => ({ sweep: mix(x.sweep, y.sweep), dihedral: mix(x.dihedral, y.dihedral), twist: mix(x.twist, y.twist) });
+  const strokeDelta = Math.atan2(Math.sin(b.stroke - a.stroke), Math.cos(b.stroke - a.stroke));
+  return {
+    stroke: a.stroke + strokeDelta * t,
+    amplitude: mix(a.amplitude, b.amplitude),
+    bendYaw: mix(a.bendYaw, b.bendYaw),
+    bendPitch: mix(a.bendPitch, b.bendPitch),
+    tailYaw: mix(a.tailYaw ?? a.bendYaw, b.tailYaw ?? b.bendYaw),
+    tailPitch: mix(a.tailPitch ?? a.bendPitch, b.tailPitch ?? b.bendPitch),
+    headYaw: mix(a.headYaw ?? 0, b.headYaw ?? 0),
+    headPitch: mix(a.headPitch ?? 0, b.headPitch ?? 0),
+    flipperL: fin(a.flipperL, b.flipperL),
+    flipperR: fin(a.flipperR, b.flipperR),
+    fluke: mix(a.fluke, b.fluke),
+    flukeFlex: mix(a.flukeFlex, b.flukeFlex)
+  };
+}
+
 /**
  * What keeps a slow whale alive between two beats (`t` seconds, `amount` 0 … 1): the long flippers
  * scull, each in its own time, as a humpback holds its balance with them; they never move in step

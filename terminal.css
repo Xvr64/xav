@@ -829,6 +829,17 @@ body {
 .contact-elsewhere li + li { margin-top: var(--space-xs); }
 .contact-elsewhere a[href^='tel:'] { letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .contact-elsewhere .contact-sign { margin-top: var(--space-l); }
+/* The way back up shares the last line with the signature, on line b (its 44px target is centred on
+   the words, so it hangs 12px below them) */
+@media (min-width: 768px) {
+  .contact-foot > * { grid-row: 1; }
+  .contact-foot .contact-surface { grid-column: b / span 6; align-self: end; justify-self: start; margin-bottom: -12px; }
+}
+/* On a phone too, at its other end, so the last screen is no taller for it (narrower than this,
+   the two do not fit side by side and it takes a line of its own) */
+@media (min-width: 360px) and (max-width: 767px) {
+  .contact-foot .contact-surface { position: absolute; right: 0; bottom: 0; margin-bottom: -12px; }
+}
 /* Touch targets of at least 44px: an inline link's vertical padding widens what a finger can hit
    without moving a single line (inline padding never enters the line box) */
 .terminal-portfolio #contact .contact-address { padding-block: 5px; }
@@ -870,6 +881,24 @@ body {
   text-decoration-color: var(--link-rule);
   transition: text-decoration-color 160ms ease, color 160ms ease;
 }
+/* A moment's control: its words may change, its place never does. The hidden one appears under the
+   keyboard's focus, over the page rather than in it, so no chapter's height depends on it */
+.moment-control { white-space: nowrap; }
+.moment-control--hidden:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* At the foot of the screen, clear of the title and the entries: the browser never has to scroll
+   to show it, so a chapter taller than the screen stays where it is read */
+.moment-control--hidden:focus-visible { position: fixed; z-index: 20; right: var(--space-m); bottom: var(--space-s); }
+.interest-sound:not(:has(button)) { display: none; }
+.interest-sound > * { grid-column: c / end; justify-self: start; }
+/* The still picture has nothing to hear. The line keeps its place, so nothing below it moves */
+@media (prefers-reduced-motion: reduce) { .interest-sound { visibility: hidden; } }
 .text-control--bare:hover {
   border-color: transparent;
   text-decoration-color: currentColor;
